@@ -17,13 +17,13 @@
 在海报墙上点开一部电影，翻到那场的票根，看看当时坐在哪一排。影见按场次保存记录，同一部电影重看几次，就有几张不同的票。
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/ios-wall.png" width="29%" alt="iPhone 上按年份排列的海报墙">
+  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/ios-scan.webp" width="29%" alt="对照原票核对识别结果，影见提示这是第 2 次看《雾港来信》">
   &nbsp;
-  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/ios-screening.png" width="29%" alt="全屏放映历史场次">
+  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/ios-detail.webp" width="29%" alt="上海场《雾港来信》的渡船海报、6 排 9 座和散场随笔">
   &nbsp;
-  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/ios-year.png" width="29%" alt="年度报告分享预览">
+  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/ios-wall.webp" width="29%" alt="按年份排列的海报墙，收录《银河漫游》《雾港来信》和《夏日终曲》">
 </p>
-<p align="center"><sub>海报墙　 /　 放映模式　 /　 年度报告</sub></p>
+<p align="center"><sub>核对原票　 /　 场次详情　 /　 海报墙</sub></p>
 
 ## 用影见记录一场电影
 
