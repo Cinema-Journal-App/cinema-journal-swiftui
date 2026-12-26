@@ -7,6 +7,7 @@
 <h1 align="center">影见 · Cinema Journal for iOS</h1>
 <p align="center"><em>A personal cinema journal for iPhone and iPad, built with SwiftUI.</em></p>
 <p align="center">
+  <a href="https://beetya.ng/cinemajournal">官网</a> ·
   <a href="https://github.com/Cinema-Journal-App">全平台</a> ·
   <a href="docs/sync-protocol.md">同步协议</a> ·
   <a href="https://beetya.ng/movie/">网页版</a> ·
