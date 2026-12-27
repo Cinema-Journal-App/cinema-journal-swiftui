@@ -203,20 +203,24 @@ extension TicketDraft {
         set(\.hall, hall, .hall)
         set(\.seat, seat, .seat)
         set(\.region, region, .city, blank: { $0.isEmpty || $0 == "未知" })
-        // 制式总有值：补全时只换掉默认的 2D
-        if !format.isEmpty, r.format != format, !fillingGaps || r.format.isEmpty || r.format == "2D" {
+        // 票面没印制式时默认 2D，不盖掉手填的制式。
+        let defaultFormat = format == "2D" && uncertain.contains(.format)
+        if !format.isEmpty, r.format != format, r.format.isEmpty || r.format == "2D" || (!fillingGaps && !defaultFormat) {
             r.format = format
             changed.insert(.format)
         }
-        if let price, r.price != price, !fillingGaps || r.price == nil {
-            r.price = price
-            changed.insert(.price)
+        if let price, !fillingGaps || r.price == nil {
+            if r.price != price {
+                r.price = price
+                changed.insert(.price)
+            }
             if r.currency != currency {
                 r.currency = currency
                 changed.insert(.currency)
             }
-        } else if !fillingGaps, price == nil, r.price == nil, r.currency != currency {
+        } else if !fillingGaps, price == nil, r.price == nil, r.currency == "CNY", currency != r.currency {
             r.currency = currency
+            changed.insert(.currency)
         }
         if let special, r.special != special, !fillingGaps || r.special == nil {
             r.special = special

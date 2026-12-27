@@ -110,6 +110,29 @@ private func draft(title: String = "", cinema: String = "", hall: String = "", c
     #expect(changed == [.title, .date, .cinema, .format, .price, .city])
 }
 
+@Test func missingPriceAndFormatKeepManualSelections() {
+    var r = MovieRecord(title: "", date: "", format: "IMAX 3D", currency: "HKD")
+    let scan = TicketText.parse("影厅：5号厅", lines: [])
+    let changed = scan.apply(to: &r, fillingGaps: false)
+    #expect(changed == [.hall])
+    #expect(r.format == "IMAX 3D")
+    #expect(r.currency == "HKD")
+    let printed = TicketText.parse("制式 2D", lines: [])
+    #expect(printed.apply(to: &r, fillingGaps: false) == [.format])
+    #expect(r.format == "2D")
+}
+
+@Test func scanningTheSameAmountInAnotherCurrency() {
+    var r = MovieRecord(title: "", date: "", format: "2D", price: 75)
+    let ticket = TicketText.parse("票价 HK$75", lines: [])
+    #expect(ticket.apply(to: &r, fillingGaps: true).isEmpty)
+    #expect(r.currency == "CNY")
+    let changed = ticket.apply(to: &r, fillingGaps: false)
+    #expect(changed == [.currency])
+    #expect(r.currency == "HKD")
+    #expect(r.price == 75)
+}
+
 @Test func completingARecordFillsOnlyItsGaps() {
     var planned = MovieRecord(title: "星海归途", date: "2026.12.?", format: "2D", cinema: "示例影城（测试广场店）", region: "深圳")
     var d = draft(title: "星海归途", cinema: "万达影城", hall: "5号厅")

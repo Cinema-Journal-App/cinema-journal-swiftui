@@ -152,10 +152,132 @@ private func day(_ year: Int, _ month: Int, _ day: Int) -> Date {
     #expect(TicketText.parse("影院：万达影城(华南MALL店)", lines: lines).cinema == "万达影城（华南MALL店）")
 }
 
+@Test func ocrCanMatchAChainAndBranchWhenTheVenueWordIsBlurry() {
+    let r = TicketText.parse("中影□城（星河店）\n4号厅", lines: [])
+    #expect(r.cinema == "中影（星河店）")
+    #expect(r.uncertain.contains(.cinema))
+    let known = KnownNames(cinemas: ["中影影城（星河店）", "中影影城（山海店）"])
+    #expect(groundTicket(r, known: known).draft.cinema == "中影影城（星河店）")
+}
+
+@Test func ocrReadsLandscapeTicketWithoutMixingHallAndCinema() {
+    let rows = ["雾港来信", "杜比视界 杜比影院", "日期 2026.12.22周二", "影院 万达影城（五角场店）",
+                "影厅 杜比影院・6排9座", "票价 ¥78"]
+    let lines = rows.enumerated().map { line($1, CGFloat($0 * 50), $0 == 0 ? 40 : 20) }
+    let r = TicketText.parse(TicketOCR.fullText(lines), lines: lines)
+    #expect(r.title == "雾港来信")
+    #expect(r.cinema == "万达影城（五角场店）")
+    #expect(r.hall == "杜比影院")
+    #expect(r.seat == "6排9座")
+    #expect(r.format == "杜比视界 2D")
+    #expect(r.special == "杜比影院")
+}
+
+@Test func ocrReadsValuesUnderHallAndSeatHeadings() {
+    let r = TicketText.parse("IMAX 激光\n影院\n万达影城（CBD店）\n影厅 座位\nIMAX厅 5排9座\n票价\n¥68", lines: [])
+    #expect(r.cinema == "万达影城（CBD店）")
+    #expect(r.hall == "IMAX厅")
+    #expect(r.seat == "5排9座")
+    #expect(r.price == 68)
+    #expect(r.special == "IMAX 激光")
+    #expect(TicketText.parse("影厅 座位\n杜比影院 6排9座", lines: []).hall == "杜比影院")
+}
+
+@Test func ocrHallNamesKeepNumbersAndIgnoreHeadings() {
+    for (text, hall) in [
+        ("影厅：3号厅", "3号厅"), ("影厅 3厅 5排6座", "3厅"), ("影厅\n5号激光IMAX厅", "5号激光IMAX厅"),
+        ("影厅：CINITY LED厅", "CINITY LED厅"), ("杜比影院厅 6排9座", "杜比影院厅"),
+        ("影厅 6号 IMAX 激光厅", "6号 IMAX 激光厅"), ("影厅 激光 IMAX 厅", "激光 IMAX 厅"),
+        ("影厅 House 3 座位 C7", "House 3"), ("影厅：4DX厅", "4DX厅"),
+        ("影厅：— 座位 6排9座", ""), ("影厅 座位\n6排9座", ""), ("特效厅 IMAX", ""),
+        ("3号影厅", "3号影厅"), ("影厅", ""), ("影 厅 座位", ""),
+    ] {
+        #expect(TicketText.parse(text, lines: []).hall == hall, "\(text)")
+    }
+    let lines = [line("杜比影院", 0, 20), line("影厅 杜比影院", 30, 20)]
+    #expect(TicketText.parse(TicketOCR.fullText(lines), lines: lines).cinema.isEmpty)
+    #expect(TicketText.parse("杜比视界 杜比影院\n5排9座", lines: []).cinema.isEmpty)
+}
+
 @Test func ocrThreeDimensionsWrittenWithoutSpace() {
     #expect(TicketText.parse("某影城 IMAX3D", lines: []).format == "IMAX 3D")
     #expect(TicketText.parse("某影城 中国巨幕3D厅", lines: []).format == "中国巨幕 CGS 3D")
     #expect(TicketText.parse("某影城 4DX厅", lines: []).format == "4DX 2D")
+}
+
+@Test func ocrPaperTicketFavorsFullHallNameOverStub() {
+    let rows = ["示例电影城-海滨店", "LED 厅 6号CINITY", "6号CINITY LED 厅 9排15号", "9排15座", "影厅服务费 3元"]
+    let r = TicketText.parse(rows.joined(separator: "\n"), lines: [])
+    #expect(r.cinema == "示例电影城-海滨店")
+    #expect(r.hall == "6号CINITY LED 厅")
+    #expect(r.seat == "9排15座")
+    #expect(r.price == nil)
+    #expect(TicketText.parse("影厅：\n影厅：杜比影院厅（请对号入座）", lines: []).hall == "杜比影院厅")
+    #expect(TicketText.parse("7号杜比影院 4K48帧", lines: []).hall == "7号杜比影院")
+    #expect(TicketText.parse("座号 G排15座 C排 7座", lines: []).seat == "G排15座 C排7座")
+    #expect(TicketText.parse("山海之间（2D）\n示例IMAX影城\n1号厅", lines: []).format == "2D")
+    #expect(TicketText.parse("示例IMAX影城\nIMAX厅（激光）", lines: []).special == "IMAX 激光")
+}
+
+@Test func ocrTitlePrefersMovieOverLogosAndOffers() {
+    for (value, title) in [
+        ("片名：雾港来信2（杜比视界 2D）", "雾港来信2"),
+        ("山海之间：夏（国语）2D", "山海之间：夏"),
+        ("杜比视界3D-山海之间：夏", "山海之间：夏"),
+        ("夏日终曲（数字IMAX", "夏日终曲"),
+    ] {
+        let lines = [line("EXAMPLE CINEMA", 0, 52), line("示例影城", 48, 30),
+                     line("2号厅", 90, 18), line(value, 130, 28), line("爆米花套餐", 160, 40)]
+        #expect(TicketText.parse(TicketOCR.fullText(lines), lines: lines).title == title)
+    }
+    let split = [line("2D）（英语）", 50, 24), line("夏日终曲（IMAX", 32, 26)]
+    #expect(TicketText.guessTitle(split) == "夏日终曲")
+}
+
+@Test func ocrEnglishTicketKeepsSpacesAndDayFirstDate() {
+    let rows = ["EXAMPLE CITY CINEMA", "Movie: Summer Light", "House: House 5", "Seat: C-8", "Date: 07/10/2026 Time: 08:30 PM"]
+    let lines = rows.enumerated().map { line($1, CGFloat($0 * 40), 24) }
+    let r = TicketText.parse(TicketOCR.fullText(lines), lines: lines)
+    #expect(r.cinema == "EXAMPLE CITY CINEMA")
+    #expect(r.title == "Summer Light")
+    #expect(r.hall == "House 5")
+    #expect(r.seat == "C8")
+    #expect(r.date == "2026.10.07")
+    #expect(r.uncertain.contains(.date))
+}
+
+@Test func ocrSeparatesScreeningsFromSaleDatesAndCodes() {
+    let text = "售票时间：2026-04-30 18:55\n放映日期：\n20260501"
+    #expect(TicketText.parse(text, lines: []).date == "2026.05.01")
+    #expect(TicketText.parse("下单时间 2026-04-29\n观影 5月1日", lines: [], today: day(2026, 4, 30)).date == "2026.05.01")
+    #expect(TicketText.parse("放映日期20261206", lines: []).date == "2026.12.06")
+    let columns = [line("放映日期：", 10, 25), OCRLine(text: "副券", box: CGRect(x: 300, y: 10, width: 60, height: 25)),
+                   line("20261206", 42, 25)]
+    #expect(TicketText.parse(TicketOCR.fullText(columns), lines: columns).date == "2026.12.06")
+    for invalid in ["2026年2月29日", "2026-04-31", "取票码 20260501", "售票 2026-08-01 16:00", "放映日期：—\n取票码 20260501"] {
+        #expect(TicketText.parse(invalid, lines: []).date.isEmpty, "\(invalid)")
+    }
+}
+
+@Test func ocrKeepsFreeTicketsSeparateFromMissingPrices() {
+    #expect(TicketText.parse("总价 ¥69 实付：¥0.00", lines: []).price == 0)
+    #expect(TicketText.parse("票价 —\n3号厅 5排7座\n服务费 5元", lines: []).price == nil)
+    #expect(TicketText.parse("票价\n2026-12-06 18:00", lines: []).price == nil)
+    #expect(TicketText.parse("服务费 0.00元\n45.00元", lines: []).price == 45)
+    #expect(TicketText.parse("服务费 PRICE 票价 4.00元 12.00元", lines: []).price == nil)
+    #expect(TicketText.parse("票价 4.00元\nPRICE 12.00元\n服务费", lines: []).price == nil)
+    #expect(TicketText.parse("金额：68\n优惠金额 6.00元", lines: []).price == 68)
+    #expect(TicketText.parse("优惠金额 6.00元", lines: []).price == nil)
+    let bare = TicketText.parse("7排2座 65.00\n0.00\n0.00", lines: [])
+    #expect(bare.price == 65)
+    #expect(bare.uncertain.contains(.price))
+    for code in supportedCurrencies {
+        let price = "票价\n" + formatPrice(42, currency: code)
+        let draft = TicketText.parse(price, lines: [])
+        #expect(draft.currency == code)
+        #expect(draft.price == 42)
+    }
+    #expect(TicketText.parse("票价 ₩22,000", lines: []).price == 22000)
 }
 
 @Test func ocrLooseOrMissingPriceIsUncertain() {

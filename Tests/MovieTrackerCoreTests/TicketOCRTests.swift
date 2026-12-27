@@ -61,6 +61,19 @@ private let fakeTicket: [(String, CGFloat)] = [
     #expect(draft.note == "国语")
 }
 
+@Test func ocrReadsTiltedTicketInRowOrder() throws {
+    let image = CIImage(cgImage: renderTicket(fakeTicket)).transformed(by: CGAffineTransform(rotationAngle: .pi / 10))
+    let tilted = try #require(CIContext().createCGImage(image, from: image.extent))
+    let lines = try TicketOCR.recognizeNow(tilted)
+    let text = TicketOCR.fullText(lines)
+    let draft = TicketText.parse(text, lines: lines)
+    #expect(draft.hall == "5号激光厅")
+    #expect(draft.seat == "7排8座")
+    #expect(draft.date == "2026.12.20")
+    #expect(draft.price == 45)
+    #expect(text.components(separatedBy: "\n").contains { $0.contains("5号激光厅") && !$0.contains("实付") })
+}
+
 @Test func ocrLinesAreInReadingOrder() throws {
     let lines = try TicketOCR.recognizeNow(renderTicket(fakeTicket))
     let text = TicketOCR.fullText(lines)
@@ -92,4 +105,16 @@ private let fakeTicket: [(String, CGFloat)] = [
         OCRLine(text: "星海归途", box: CGRect(x: 40, y: 20, width: 200, height: 60)),
     ]
     #expect(TicketOCR.fullText(lines) == "星海归途\n5号厅 7排8座")
+}
+
+@Test func largeStubDoesNotMergePriceAndServiceFees() {
+    let lines = [
+        OCRLine(text: "3排8座", box: CGRect(x: 20, y: 40, width: 90, height: 30)),
+        OCRLine(text: "58.00", box: CGRect(x: 150, y: 44, width: 60, height: 30)),
+        OCRLine(text: "0.00", box: CGRect(x: 150, y: 72, width: 60, height: 30)),
+        OCRLine(text: "副券", box: CGRect(x: 240, y: 30, width: 60, height: 80)),
+    ]
+    let text = TicketOCR.fullText(lines)
+    #expect(text.hasPrefix("3排8座 58.00"))
+    #expect(TicketText.parse(text, lines: lines).price == 58)
 }
