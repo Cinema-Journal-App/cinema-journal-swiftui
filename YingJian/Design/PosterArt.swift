@@ -320,17 +320,22 @@ struct PosterArt: View {
 struct TypographicPoster: View {
     let title: String
 
+    var backgroundGradient: LinearGradient {
+        let hue = Double(ticketNumber(for: title) % 360) / 360
+        return LinearGradient(
+            colors: [
+                Color(hue: hue, saturation: 0.36, brightness: 0.44),
+                Color(hue: hue, saturation: 0.46, brightness: 0.16),
+            ],
+            startPoint: .top, endPoint: .bottom
+        )
+    }
+
     var body: some View {
         GeometryReader { geo in
             let w = max(geo.size.width, 1)
             ZStack(alignment: .topLeading) {
-                LinearGradient(
-                    colors: [
-                        Color(hue: hue, saturation: 0.36, brightness: 0.44),
-                        Color(hue: hue, saturation: 0.46, brightness: 0.16),
-                    ],
-                    startPoint: .top, endPoint: .bottom
-                )
+                backgroundGradient
 
                 Group {
                     if let column = verticalColumn {
@@ -361,8 +366,6 @@ struct TypographicPoster: View {
             }
         }
     }
-
-    private var hue: Double { Double(ticketNumber(for: title) % 360) / 360 }
 
     /// 六个字以内、全是汉字或数字的片名竖排
     private var verticalColumn: [Character]? {

@@ -764,56 +764,35 @@ private struct Backdrop: View {
         _blurredImage = State(initialValue: PosterLoader.shared.cachedBlurredBackdrop(for: path))
     }
 
-    private var url: URL? { path.flatMap { PosterLoader.url($0, size: "w342") } }
-
     var body: some View {
         let alpha = colorScheme == .dark ? 0.7 : 0.5
-        ZStack(alignment: .top) {
-            Palette.background
-            if let blurredImage {
-                Image(uiImage: blurredImage)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(height: 560)
-                    .frame(maxWidth: .infinity)
-                    .clipped()
-                    .overlay(
-                        LinearGradient(
-                            stops: [
-                                .init(color: Palette.background.opacity(1 - alpha), location: 0),
-                                .init(color: Palette.background.opacity(1 - alpha * 0.7), location: 0.55),
-                                .init(color: Palette.background, location: 1),
-                            ],
-                            startPoint: .top, endPoint: .bottom
-                        )
-                    )
-            } else if url == nil {
-                // 无海报的文字封面保留原有模糊回落效果。
-                TypographicPoster(title: title)
-                    .compositingGroup()
-                    .frame(height: 560)
-                    .frame(maxWidth: .infinity)
-                    .clipped()
-                    .blur(radius: 60, opaque: true)
-                    .opacity(alpha)
-                    .mask(
-                        LinearGradient(
-                            stops: [
-                                .init(color: .black, location: 0),
-                                .init(color: .black.opacity(0.7), location: 0.55),
-                                .init(color: .clear, location: 1),
-                            ],
-                            startPoint: .top, endPoint: .bottom
-                        )
-                    )
-                    .drawingGroup()
+        // 由分页容器决定背景尺寸。海报缺失或仍在加载时，用文字封面的底色铺满整页。
+        TypographicPoster(title: title).backgroundGradient
+            .overlay {
+                if let blurredImage {
+                    Image(uiImage: blurredImage)
+                        .resizable()
+                        .scaledToFill()
+                }
             }
-        }
-        .task(id: path) {
-            guard blurredImage == nil, let path else { return }
-            let src = PosterLoader.shared.bestCachedImage(for: path)
-            guard let blurred = await PosterLoader.shared.loadBlurredBackdrop(for: path, source: src) else { return }
-            withAnimation(.easeOut(duration: 0.22)) { blurredImage = blurred }
-        }
+            .clipped()
+            .overlay {
+                // 片名处收暗，票根之间仍保留海报色。
+                LinearGradient(
+                    stops: [
+                        .init(color: Palette.background.opacity(1 - alpha), location: 0),
+                        .init(color: Palette.background.opacity(1 - alpha * 0.7), location: 0.34),
+                        .init(color: Palette.background.opacity(1 - alpha * 0.28), location: 0.56),
+                        .init(color: Palette.surface.opacity(1 - alpha * 0.32), location: 1),
+                    ],
+                    startPoint: .top, endPoint: .bottom
+                )
+            }
+            .task(id: path) {
+                guard blurredImage == nil, let path else { return }
+                let src = PosterLoader.shared.bestCachedImage(for: path)
+                guard let blurred = await PosterLoader.shared.loadBlurredBackdrop(for: path, source: src) else { return }
+                withAnimation(.easeOut(duration: 0.22)) { blurredImage = blurred }
+            }
     }
 }
