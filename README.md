@@ -9,6 +9,7 @@
 <p align="center">
   <a href="https://beetya.ng/cinemajournal">官网</a> ·
   <a href="https://github.com/Cinema-Journal-App">全平台</a> ·
+  <a href="docs/ios-testflight-history.md">发版记录</a> ·
   <a href="docs/sync-protocol.md">同步协议</a> ·
   <a href="https://beetya.ng/movie/">网页版</a> ·
   <a href="https://beetya.ng/movie/privacy">隐私政策</a>
