@@ -4,6 +4,7 @@ import MovieTrackerCore
 /// 片名纠错：疑似错别字、同一部片的不同写法、和匹配到的影片对不上的片名；也能搜索片名手动改
 struct TitleFixView: View {
     @Environment(MovieStore.self) private var store
+    @Environment(\.usesUnifiedTopBar) private var usesUnifiedTopBar
     @AppStorage(IgnoreList.titleFixes) private var ignored = IgnoreList()
     @State private var query = ""
     @State private var renaming: RenameTarget?
@@ -15,6 +16,9 @@ struct TitleFixView: View {
         let reviews = (report?.reviews ?? []).filter { !ignored.contains($0.id) }
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                if #available(iOS 26.0, *), usesUnifiedTopBar {
+                    InlineSearchField(text: $query, prompt: "搜索片名，手动改名")
+                }
                 if !query.isEmpty {
                     searchResults
                 } else if report == nil {
@@ -67,7 +71,7 @@ struct TitleFixView: View {
         .background(Palette.background)
         .navigationTitle("片名纠错")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "搜索片名，手动改名")
+        .modifier(MainSearchDrawer(text: $query, prompt: "搜索片名，手动改名"))
         .task(id: store.revision) { await store.refreshCleanup() }
         .sheet(item: $renaming) { TitleRenameSheet(title: $0.title).environment(store) }
         .sheet(item: $picking) { PosterPickerSheet(title: $0.title).environment(store) }

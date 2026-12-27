@@ -3,13 +3,14 @@ import MovieTrackerCore
 
 /// 影院总览：按城市分组，可按城市、院线筛选，搜索
 struct CinemaOverviewView: View {
+    @Binding var sort: Sort
     @Environment(MovieStore.self) private var store
+    @Environment(\.usesUnifiedTopBar) private var usesUnifiedTopBar
     @Environment(\.horizontalSizeClass) private var sizeClass
     @AppStorage(IgnoreList.cinemaMerges) private var ignoredCinemas = IgnoreList()
 
     @State private var region: String?
     @State private var chain: String?
-    @State private var sort = Sort.visits
     @State private var query = ""
 
     enum Sort: String, CaseIterable, Identifiable {
@@ -26,6 +27,11 @@ struct CinemaOverviewView: View {
         let shown = filtered(all)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
+                if #available(iOS 26.0, *), usesUnifiedTopBar {
+                    InlineSearchField(text: $query, prompt: "搜索影院")
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 12)
+                }
                 OverviewHeader(cinemas: all)
                     .padding(.horizontal, 20)
                     .padding(.top, 4)
@@ -64,19 +70,13 @@ struct CinemaOverviewView: View {
         .background(Palette.background)
         .navigationTitle("影院总览")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "搜索影院")
+        .modifier(MainSearchDrawer(text: $query, prompt: "搜索影院"))
         .task(id: store.revision) { await store.refreshCleanup() }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Picker("排序", selection: $sort) {
-                        ForEach(Sort.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                } label: {
-                    Image(systemName: "arrow.up.arrow.down")
-                        .foregroundStyle(Palette.ink)
+            if !usesUnifiedTopBar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    CinemaSortMenu(sort: $sort)
                 }
-                .accessibilityLabel("排序")
             }
         }
     }
@@ -183,7 +183,7 @@ struct CinemaOverviewView: View {
         if wide {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 340), spacing: 14, alignment: .top)], spacing: 14) {
                 ForEach(cinemas) { c in
-                    NavigationLink(value: ToolRoute.cinema(c.name)) { CinemaRow(cinema: c).padding(14).card() }
+                    NavigationLink(value: MainRoute.cinema(c.name)) { CinemaRow(cinema: c).padding(14).card() }
                         .buttonStyle(.plain)
                 }
             }
@@ -191,7 +191,7 @@ struct CinemaOverviewView: View {
         } else {
             VStack(spacing: 0) {
                 ForEach(Array(cinemas.enumerated()), id: \.element.id) { i, c in
-                    NavigationLink(value: ToolRoute.cinema(c.name)) {
+                    NavigationLink(value: MainRoute.cinema(c.name)) {
                         CinemaRow(cinema: c)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 12)
@@ -224,7 +224,7 @@ private struct OverviewHeader: View {
                 number(chains, "个院线")
             }
             if let top = known.first {
-                NavigationLink(value: ToolRoute.cinema(top.name)) {
+                NavigationLink(value: MainRoute.cinema(top.name)) {
                     HStack(spacing: 14) {
                         ChainBadge(chain: top.chain, size: 46, date: top.lastDate)
                         VStack(alignment: .leading, spacing: 4) {
@@ -295,7 +295,7 @@ private struct CinemaMergeEntryCard: View {
     }
 
     var body: some View {
-        NavigationLink(value: ToolRoute.cinemaMerge) {
+        NavigationLink(value: MainRoute.cinemaMerge) {
             HStack(spacing: 12) {
                 Image(systemName: "arrow.triangle.merge")
                     .font(.system(size: 16, weight: .semibold))
@@ -396,5 +396,20 @@ struct CinemaRow: View {
         [cinema.region, "最近 \(cinema.lastDate.replacingOccurrences(of: "?", with: "？"))"]
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
+    }
+}
+
+struct CinemaSortMenu: View {
+    @Binding var sort: CinemaOverviewView.Sort
+
+    var body: some View {
+        Menu {
+            Picker("排序", selection: $sort) {
+                ForEach(CinemaOverviewView.Sort.allCases) { Text($0.rawValue).tag($0) }
+            }
+        } label: {
+            MainBarIcon(symbol: "arrow.up.arrow.down")
+        }
+        .accessibilityLabel("排序")
     }
 }

@@ -7,12 +7,13 @@ struct CinemaDetailView: View {
 
     @Environment(MovieStore.self) private var store
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.usesUnifiedTopBar) private var usesUnifiedTopBar
+    @Environment(MainNavigation.self) private var navigation
     /// 改名、合并后跟着换成新名字
     @State private var name: String
-    @State private var sheet: Sheet?
     @State private var locationSite: CinemaSite?
 
-    private enum Sheet: String, Identifiable {
+    enum Sheet: String, Identifiable {
         case rename, merge, region
         var id: String { rawValue }
     }
@@ -25,6 +26,7 @@ struct CinemaDetailView: View {
     private var wide: Bool { sizeClass == .regular }
 
     var body: some View {
+        @Bindable var navigation = navigation
         let library = store.library
         let records = library.records(atCinema: name)
         Group {
@@ -57,25 +59,22 @@ struct CinemaDetailView: View {
         .background(Palette.background)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button("改名", systemImage: "pencil") { sheet = .rename }
-                    Button("并入其他影院", systemImage: "arrow.triangle.merge") { sheet = .merge }
-                    Button("设置城市", systemImage: "mappin.and.ellipse") { sheet = .region }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .foregroundStyle(Palette.ink)
+            if !usesUnifiedTopBar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    CinemaMenu(sheet: $navigation.cinemaSheet)
+                        .disabled(records.isEmpty)
                 }
-                .accessibilityLabel("整理这家影院")
-                .disabled(records.isEmpty)
             }
+        }
+        .onChange(of: records.isEmpty, initial: true) { _, empty in
+            navigation.canEditCinema = !empty
         }
         .sheet(item: $locationSite) { site in
             CinemaLocationSheet(site: site, center: nil)
                 .environment(store)
                 .task { await store.cinemaLocator.locate([site], center: nil, store: store) }
         }
-        .sheet(item: $sheet) { sheet in
+        .sheet(item: $navigation.cinemaSheet) { sheet in
             Group {
                 switch sheet {
                 case .rename: CinemaRenameSheet(name: name) { name = $0 }
@@ -262,7 +261,8 @@ struct CinemaDetailView: View {
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
                         ForEach(rs) { record in
                             let source = "cinema-\(record.id)"
-                            NavigationLink(value: DetailRoute(recordID: record.id, sourceID: source, scope: .cinema(name))) {
+                            let detail = DetailRoute(recordID: record.id, sourceID: source, scope: .cinema(name))
+                            NavigationLink(value: MainRoute.detail(detail)) {
                                 PosterTile(record: record, match: library.poster(for: record), zoom: zoom, sourceID: source)
                             }
                             .buttonStyle(.plain)
@@ -271,6 +271,21 @@ struct CinemaDetailView: View {
                 }
             }
         }
+    }
+}
+
+struct CinemaMenu: View {
+    @Binding var sheet: CinemaDetailView.Sheet?
+
+    var body: some View {
+        Menu {
+            Button("改名", systemImage: "pencil") { sheet = .rename }
+            Button("并入其他影院", systemImage: "arrow.triangle.merge") { sheet = .merge }
+            Button("设置城市", systemImage: "mappin.and.ellipse") { sheet = .region }
+        } label: {
+            MainBarIcon(symbol: "ellipsis")
+        }
+        .accessibilityLabel("整理这家影院")
     }
 }
 

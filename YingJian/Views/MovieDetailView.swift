@@ -1,6 +1,48 @@
 import SwiftUI
 import MovieTrackerCore
 
+/// 翻页顺序在打开时确定。顶栏只持有当前页 ID，点按时再从片库读取最新记录。
+@MainActor
+@Observable
+final class DetailPagerState {
+    let store: MovieStore
+    let ids: [String]
+    var current: String?
+    let closeOverlay: (() -> Void)?
+    var editing: MovieRecord?
+    var sharing: MovieRecord?
+    var screening: Screening?
+
+    init(route: DetailRoute, store: MovieStore, closeOverlay: (() -> Void)?) {
+        self.store = store
+        current = route.recordID
+        ids = Self.scopeIDs(for: route, in: store.library)
+        self.closeOverlay = closeOverlay
+    }
+
+    var record: MovieRecord? {
+        current.flatMap { store.library.record(id: $0) }
+    }
+
+    func edit() { editing = record }
+    func share() { sharing = record }
+
+    func play() {
+        let records = store.records
+        guard let current, let start = records.firstIndex(where: { $0.id == current }) else { return }
+        screening = Screening(title: "全部", records: records, start: start)
+    }
+
+    private static func scopeIDs(for route: DetailRoute, in library: Library) -> [String] {
+        let ids: [String] = switch route.scope {
+        case .all: library.records.map(\.id)
+        case .cinema(let name): library.records(atCinema: name).map(\.id)
+        case .list(let list): list.filter { library.record(id: $0) != nil }
+        }
+        return ids.contains(route.recordID) ? ids : [route.recordID]
+    }
+}
+
 /// 详情页：左右滑动切换相邻的影片。首页进来是全部记录（新 → 旧），影院页是这家影院的，搜索是结果。
 /// 编辑、删除放在这一层：相邻几页会预先建好，放在每页里工具栏会出现好几个「编辑」
 struct MovieDetailPager: View {
@@ -9,24 +51,19 @@ struct MovieDetailPager: View {
     var overlaySafeInsets: EdgeInsets = EdgeInsets()
     var onCurrentChange: ((String) -> Void)? = nil
     var onScrollAtTopChange: ((Bool) -> Void)? = nil
-    var onOverlayClose: (() -> Void)? = nil
     var onDeleteClose: (() -> Void)? = nil
 
-    @Environment(MovieStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var current: String?
-    /// 进来时定下的顺序：在这里改了日期、影院，页面也不会跳走
-    @State private var ids: [String]
-    @State private var editing: MovieRecord?
-    @State private var sharing: MovieRecord?
-    @State private var screening: Screening?
+    @Environment(MainNavigation.self) private var navigation
+    @Environment(\.usesUnifiedTopBar) private var usesUnifiedTopBar
+    @State private var pager: DetailPagerState
     @State private var pendingDelete: MovieRecord?
     @State private var deleteOnExit: String?
 
     init(
         route: DetailRoute,
-        library: Library,
+        store: MovieStore,
         overlayController: TicketTransitionController? = nil,
         overlaySessionID: UUID? = nil,
         overlaySafeInsets: EdgeInsets = EdgeInsets(),
@@ -40,10 +77,8 @@ struct MovieDetailPager: View {
         self.overlaySafeInsets = overlaySafeInsets
         self.onCurrentChange = onCurrentChange
         self.onScrollAtTopChange = onScrollAtTopChange
-        self.onOverlayClose = onOverlayClose
         self.onDeleteClose = onDeleteClose
-        _current = State(initialValue: route.recordID)
-        _ids = State(initialValue: Self.scopeIDs(for: route, in: library))
+        _pager = State(initialValue: DetailPagerState(route: route, store: store, closeOverlay: onOverlayClose))
     }
 
     private var isOverlay: Bool { overlayController != nil }
@@ -52,8 +87,11 @@ struct MovieDetailPager: View {
     }
 
     var body: some View {
-        let library = store.library
-        let record = current.flatMap { library.record(id: $0) }
+        @Bindable var pager = pager
+        let store = pager.store
+        let ids = pager.ids
+        let current = pager.current
+        let record = pager.record
         let topContentInset: CGFloat = isOverlay
             ? (hasTrailingRail ? 44 : overlaySafeInsets.top + TicketTransitionController.overlayTopBarHeight)
             : 0
@@ -84,7 +122,7 @@ struct MovieDetailPager: View {
             }
             .scrollTargetBehavior(.paging)
             .scrollIndicators(.hidden)
-            .scrollPosition(id: $current)
+            .scrollPosition(id: $pager.current)
             .modifier(KeepsPageAligned(current: current, proxy: proxy, overlayController: overlayController))
         }
         .hidesTopScrollEdgeEffect()
@@ -93,14 +131,14 @@ struct MovieDetailPager: View {
         // 用同步 overlay 叠放导航控件：iOS 26+ 标准机改由顶层 UnifiedTopBarOverlay 无缝形变接管，
         // iOS 17–25 与 iPhone Duo 右侧栏形态继续使用页面内 overlayChrome。
         .overlay(alignment: .top) {
-            if let overlayController, !overlayController.usesUnifiedTopBar || hasTrailingRail {
+            if let overlayController, !usesUnifiedTopBar || hasTrailingRail {
                 Group {
                     if #available(iOS 26.0, *) {
                         GlassEffectContainer(spacing: 0) {
-                            overlayChrome(ids: ids, record: record, library: library)
+                            overlayChrome
                         }
                     } else {
-                        overlayChrome(ids: ids, record: record, library: library)
+                        overlayChrome
                     }
                 }
                 .modifier(DetailBarFade(controller: overlayController))
@@ -111,7 +149,7 @@ struct MovieDetailPager: View {
             if let record {
                 CrossfadingBackdrop(
                     recordID: record.id,
-                    path: library.poster(for: record)?.poster,
+                    path: store.library.poster(for: record)?.poster,
                     title: record.title
                 )
                 // 首页画布已经铺满屏幕，再扩展安全区会让下拉起手时的背景纹理变高。
@@ -121,53 +159,36 @@ struct MovieDetailPager: View {
             }
         }
         .onAppear {
-            if let current { onCurrentChange?(current) }
-            syncDetailChrome(ids: ids, record: record, library: library)
+            if let overlaySessionID, overlayController?.session?.id != overlaySessionID { return }
+            navigation.detail = pager
         }
-        .onChange(of: current) { _, value in
+        .onChange(of: current, initial: true) { _, value in
             if let value { onCurrentChange?(value) }
-            let nextRecord = value.flatMap { library.record(id: $0) }
-            syncDetailChrome(ids: ids, record: nextRecord, library: library)
-        }
-        .onChange(of: ids.count) { _, _ in
-            syncDetailChrome(ids: ids, record: record, library: library)
-        }
-        .onChange(of: record?.id) { _, _ in
-            syncDetailChrome(ids: ids, record: record, library: library)
-        }
-        .onChange(of: hasTrailingRail) { _, _ in
-            syncDetailChrome(ids: ids, record: record, library: library)
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !isOverlay {
+            if !isOverlay && !usesUnifiedTopBar {
                 if ids.count > 1, let i = current.flatMap({ ids.firstIndex(of: $0) }) {
                     ToolbarItem(placement: .principal) {
                         pagePill(index: i, total: ids.count)
                     }
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button {
-                        openCoverFlow(startingAt: record, in: library)
-                    } label: {
+                    Button(action: pager.play) {
                         Image(systemName: "play.rectangle")
                             .foregroundStyle(Palette.ink)
                     }
                     .accessibilityLabel("放映全部")
                     .disabled(record == nil)
 
-                    Button {
-                        sharing = record
-                    } label: {
+                    Button(action: pager.share) {
                         Image(systemName: "square.and.arrow.up")
                             .foregroundStyle(Palette.ink)
                     }
                     .accessibilityLabel("分享票根")
                     .disabled(record == nil)
 
-                    Button {
-                        editing = record
-                    } label: {
+                    Button(action: pager.edit) {
                         Image(systemName: "pencil")
                             .foregroundStyle(Palette.ink)
                     }
@@ -176,15 +197,15 @@ struct MovieDetailPager: View {
                 }
             }
         }
-        .sheet(item: $editing) { record in
+        .sheet(item: $pager.editing) { record in
             RecordFormView(editing: record)
                 .environment(store)
         }
-        .sheet(item: $sharing) { record in
+        .sheet(item: $pager.sharing) { record in
             SharePreviewSheet(mode: .ticket(record: record))
                 .environment(store)
         }
-        .fullScreenCover(item: $screening) { screening in
+        .fullScreenCover(item: $pager.screening) { screening in
             ScreeningView(screening: screening)
                 .environment(store)
         }
@@ -207,6 +228,7 @@ struct MovieDetailPager: View {
             Text("「\(record.title)」会从所有同步的设备上删除")
         }
         .onDisappear {
+            if navigation.detail === pager { navigation.detail = nil }
             if let deleteOnExit { store.delete(id: deleteOnExit) }
         }
     }
@@ -226,7 +248,9 @@ struct MovieDetailPager: View {
 
     /// 同树呈现时的悬浮控件：普通机放顶栏，iPhone Duo 侧边状态栏形态把返回、放映、分享和编辑图标放到右侧侧栏
     @ViewBuilder
-    private func overlayChrome(ids: [String], record: MovieRecord?, library: Library) -> some View {
+    private var overlayChrome: some View {
+        let ids = pager.ids
+        let current = pager.current
         if hasTrailingRail {
             ZStack(alignment: .topTrailing) {
                 if ids.count > 1, let i = current.flatMap({ ids.firstIndex(of: $0) }) {
@@ -241,15 +265,7 @@ struct MovieDetailPager: View {
                 VStack(spacing: 12) {
                     overlayBackButton(size: 48)
                     VStack(spacing: 2) {
-                        overlayActionIcon("play.rectangle", label: "放映全部", width: 48, height: 48, iconSize: 17, disabled: record == nil) {
-                            openCoverFlow(startingAt: record, in: library)
-                        }
-                        overlayActionIcon("square.and.arrow.up", label: "分享票根", width: 48, height: 48, iconSize: 17, disabled: record == nil) {
-                            sharing = record
-                        }
-                        overlayActionIcon("pencil", label: "编辑", width: 48, height: 48, iconSize: 17, disabled: record == nil) {
-                            editing = record
-                        }
+                        DetailBarActions(pager: pager, diameter: 48)
                     }
                     .padding(.vertical, 2)
                     .overlayBarGlass(circle: false)
@@ -259,15 +275,7 @@ struct MovieDetailPager: View {
             }
         } else {
             let actionPill = HStack(spacing: 11) {
-                overlayActionIcon("play.rectangle", label: "放映全部", width: 44, height: 44, iconSize: 17, disabled: record == nil) {
-                    openCoverFlow(startingAt: record, in: library)
-                }
-                overlayActionIcon("square.and.arrow.up", label: "分享票根", width: 44, height: 44, iconSize: 17, disabled: record == nil) {
-                    sharing = record
-                }
-                overlayActionIcon("pencil", label: "编辑", width: 44, height: 44, iconSize: 17, disabled: record == nil) {
-                    editing = record
-                }
+                DetailBarActions(pager: pager)
             }
             .padding(.horizontal, 2)
             .overlayBarGlass(circle: false)
@@ -309,52 +317,9 @@ struct MovieDetailPager: View {
         return 16
     }
 
-    private func syncDetailChrome(ids: [String], record: MovieRecord?, library: Library) {
-        guard let overlayController, overlayController.usesUnifiedTopBar, !hasTrailingRail else { return }
-        if let overlaySessionID, overlayController.session?.id != overlaySessionID { return }
-        let chrome = overlayController.detailChrome
-        chrome.sessionID = overlaySessionID ?? overlayController.session?.id
-        chrome.hasRecord = record != nil
-        chrome.pageIndex = current.flatMap { ids.firstIndex(of: $0) }
-        chrome.pageTotal = ids.count
-        chrome.onClose = { onOverlayClose?() }
-        chrome.onPlay = { openCoverFlow(startingAt: record, in: library) }
-        chrome.onShare = { sharing = record }
-        chrome.onEdit = { editing = record }
-    }
-
-    private func openCoverFlow(startingAt record: MovieRecord?, in library: Library) {
-        let all = library.records
-        guard !all.isEmpty else { return }
-        let start = record.flatMap { rec in all.firstIndex { $0.id == rec.id } } ?? 0
-        screening = Screening(title: "全部", records: all, start: start)
-    }
-
-    private func overlayActionIcon(
-        _ symbol: String,
-        label: String,
-        width: CGFloat,
-        height: CGFloat,
-        iconSize: CGFloat,
-        disabled: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: iconSize, weight: .medium))
-                .imageScale(.large)
-                .foregroundStyle(Palette.ink)
-                .frame(width: width, height: height)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .disabled(disabled)
-    }
-
     private func overlayBackButton(size: CGFloat) -> some View {
         Button {
-            onOverlayClose?()
+            pager.closeOverlay?()
         } label: {
             Image(systemName: "chevron.left")
                 .font(.system(size: size >= 48 ? 18 : 17, weight: .medium))
@@ -365,15 +330,6 @@ struct MovieDetailPager: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("返回")
-    }
-
-    private static func scopeIDs(for route: DetailRoute, in library: Library) -> [String] {
-        let ids: [String] = switch route.scope {
-        case .all: library.records.map(\.id)
-        case .cinema(let name): library.records(atCinema: name).map(\.id)
-        case .list(let list): list.filter { library.record(id: $0) != nil }
-        }
-        return ids.contains(route.recordID) ? ids : [route.recordID]
     }
 }
 
@@ -716,13 +672,6 @@ private struct KeepsPageAligned: ViewModifier {
 private struct PagerLayout: Equatable {
     var pageWidth: CGFloat
     var contentWidth: CGFloat
-}
-
-/// 只在左右方向裁切；上下放开，页面内容照常滑到导航栏底下
-private struct HorizontalClip: Shape {
-    func path(in rect: CGRect) -> Path {
-        Path(rect.insetBy(dx: 0, dy: -10_000))
-    }
 }
 
 /// 平滑过渡的虚化海报背景：旧背景 100% 不透明托底，新背景在上方从 0 → 1 线性叠化，

@@ -62,6 +62,13 @@ enum Typeface {
     }
 }
 
+/// 横向分页只裁掉左右安全区里露出的相邻页，内容仍可纵向滚到导航栏下方。
+struct HorizontalClip: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(rect.insetBy(dx: 0, dy: -10_000))
+    }
+}
+
 extension View {
     /// 字距加宽的小号标签：票根栏目名、品牌行
     func eyebrow(_ color: Color = Palette.muted) -> some View {

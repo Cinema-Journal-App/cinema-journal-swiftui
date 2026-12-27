@@ -7,19 +7,14 @@ import MovieTrackerCore
 /// 观影统计：年度/月度趋势、多币种花费、制式分布、常去影院、二刷榜、同期对比与观影日历
 struct StatsView: View {
     let zoom: Namespace.ID
+    @Binding var showReport: Bool
 
     @Environment(MovieStore.self) private var store
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     @State private var scrollTab: StatsTab? = .all
     @State private var trendMetric: TrendMetric = .count
-    @State private var reviewShare: ReviewShareTarget?
-
-    private struct ReviewShareTarget: Identifiable {
-        let year: Int
-        let availableYears: [Int]
-        var id: Int { year }
-    }
+    @Environment(\.usesUnifiedTopBar) private var usesUnifiedTopBar
 
     enum StatsTab: Hashable {
         case all
@@ -87,6 +82,7 @@ struct StatsView: View {
                         .scrollPosition(id: $scrollTab)
                         .modifier(KeepsStatsPageAligned(current: activeTab, proxy: pagerProxy))
                     }
+                    .clipShape(HorizontalClip())
                 }
                 .onChange(of: availableYears) { _, years in
                     if case .year(let current) = scrollTab, !years.contains(current) {
@@ -100,11 +96,9 @@ struct StatsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .sensoryFeedback(.selection, trigger: activeTab)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if let defaultYear = activeTab.year ?? availableYears.first {
-                    Button {
-                        reviewShare = ReviewShareTarget(year: defaultYear, availableYears: availableYears)
-                    } label: {
+            if !usesUnifiedTopBar && !availableYears.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showReport = true } label: {
                         Image(systemName: "square.and.arrow.up")
                             .foregroundStyle(Palette.ink)
                     }
@@ -112,9 +106,11 @@ struct StatsView: View {
                 }
             }
         }
-        .sheet(item: $reviewShare) { target in
-            SharePreviewSheet(mode: .annualReview(year: target.year, availableYears: target.availableYears))
-                .environment(store)
+        .sheet(isPresented: $showReport) {
+            if let year = activeTab.year ?? availableYears.first {
+                SharePreviewSheet(mode: .annualReview(year: year, availableYears: availableYears))
+                    .environment(store)
+            }
         }
     }
 
@@ -226,7 +222,7 @@ private struct StatsPageView: View {
             LazyVGrid(columns: columns, spacing: 10) {
                 MetricTile(label: "观影场次", value: stats.totalScreenings, icon: "ticket")
                 MetricTile(label: "不同影片", value: stats.uniqueFilms, icon: "film")
-                NavigationLink(value: ToolRoute.cinemas) {
+                NavigationLink(value: MainRoute.cinemas) {
                     MetricTile(label: "打卡影院", value: stats.uniqueCinemas, icon: "building.2", linked: true)
                 }
                 .buttonStyle(.plain)
@@ -821,7 +817,7 @@ private struct TopCinemasCard: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Palette.ink)
                 Spacer()
-                NavigationLink(value: ToolRoute.cinemas) {
+                NavigationLink(value: MainRoute.cinemas) {
                     HStack(spacing: 3) {
                         Text("全部")
                         Image(systemName: "chevron.right")
@@ -840,7 +836,7 @@ private struct TopCinemasCard: View {
             } else {
                 VStack(spacing: 12) {
                     ForEach(Array(cinemas.enumerated()), id: \.element.id) { index, item in
-                        NavigationLink(value: ToolRoute.cinema(item.name)) {
+                        NavigationLink(value: MainRoute.cinema(item.name)) {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack(spacing: 10) {
                                     Text(verbatim: String(format: "%02d", index + 1))
@@ -1015,14 +1011,8 @@ private struct RewatchedCard: View {
                     ForEach(items) { item in
                         if let firstID = item.recordIDs.first, let record = library.record(id: firstID) {
                             let sourceID = "stats-rewatch-\(firstID)"
-                            NavigationLink(
-                                value: DetailRoute(
-                                    recordID: firstID,
-                                    sourceID: sourceID,
-                                    scope: .list(item.recordIDs),
-                                    transition: .zoom
-                                )
-                            ) {
+                            let detail = DetailRoute(recordID: firstID, sourceID: sourceID, scope: .list(item.recordIDs))
+                            NavigationLink(value: MainRoute.detail(detail)) {
                                 HStack(spacing: 12) {
                                     PosterArt(path: library.poster(for: record)?.poster, title: item.title)
                                         .frame(width: 34, height: 51)

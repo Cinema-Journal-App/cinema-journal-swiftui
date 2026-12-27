@@ -3,14 +3,6 @@ import UIKit
 import Observation
 import MovieTrackerCore
 
-/// 详情页的进入转场方式
-enum DetailTransitionStyle: Hashable {
-    /// 系统原生缩放转场（搜索、影院页等）
-    case zoom
-    /// 首页转场（票根、海报墙、轮播）
-    case heroOverlay
-}
-
 /// 同一条记录可能同时出现在轮播和下方列表中。
 enum HomePosterSlot: Hashable {
     case list(String)
@@ -171,31 +163,6 @@ private final class ClosingTrackProxy: NSObject {
     }
 }
 
-/// 统一 Liquid Glass 顶栏观察的详情栏状态，独立于首页和拖动进度，避免无关视图重建。
-@MainActor
-@Observable
-final class DetailChromeState {
-    var sessionID: UUID?
-    var hasRecord = false
-    var pageIndex: Int?
-    var pageTotal = 0
-    @ObservationIgnored var onClose: (() -> Void)?
-    @ObservationIgnored var onPlay: (() -> Void)?
-    @ObservationIgnored var onShare: (() -> Void)?
-    @ObservationIgnored var onEdit: (() -> Void)?
-
-    func reset() {
-        sessionID = nil
-        hasRecord = false
-        pageIndex = nil
-        pageTotal = 0
-        onClose = nil
-        onPlay = nil
-        onShare = nil
-        onEdit = nil
-    }
-}
-
 /// 首页各入口共用的详情转场、下拉和侧滑返回。
 @MainActor
 @Observable
@@ -271,9 +238,6 @@ final class TicketTransitionController {
     @ObservationIgnored private var resignActiveObserver: NSObjectProtocol?
     private var hasAlignedTarget = false
     let refreshRate = RefreshRateController()
-    let detailChrome = DetailChromeState()
-    /// iOS 26+ 标准布局由顶层 UnifiedTopBarOverlay 接管首页/详情融合顶栏
-    @ObservationIgnored var usesUnifiedTopBar = false
 
     init() {
         resignActiveObserver = NotificationCenter.default.addObserver(
@@ -444,7 +408,7 @@ final class TicketTransitionController {
 
         // 返回途中连点下一部时直接替换会话，避免中间的空状态把新详情一起移除。
         resetMotion()
-        let route = DetailRoute(recordID: record.id, sourceID: sourceID, scope: .all, transition: .heroOverlay)
+        let route = DetailRoute(recordID: record.id, sourceID: sourceID, scope: .all)
         targetPosterFrame = computeExactTargetPosterFrame()
         session = Session(
             route: route,
@@ -545,8 +509,8 @@ final class TicketTransitionController {
         }
 
         if let record, let (frame, target) = landing(for: record.id) {
-            // 原片返回时直接复用会话已缓存的封面，松手帧不再重复取图；翻页后的新记录才回查缓存。
-            let reuseSession = record.id == session.record.id
+            // 编辑片名或重新匹配海报后，退场也要用当前的封面。
+            let reuseSession = record.id == session.record.id && match?.poster == session.match?.poster
             let cachedPoster = reuseSession
                 ? session.cachedPoster
                 : PosterLoader.shared.bestCachedImage(for: match?.poster)
@@ -580,7 +544,6 @@ final class TicketTransitionController {
         dragSlot = nil
         detailScrollAtTop = true
         drag = DismissDrag()
-        detailChrome.reset()
         updateDetailRefresh()
     }
 
@@ -845,7 +808,7 @@ private struct TicketDetailPresenter: View {
             ZStack(alignment: .topLeading) {
                 MovieDetailPager(
                     route: session.route,
-                    library: store.library,
+                    store: store,
                     overlayController: controller,
                     overlaySessionID: session.id,
                     overlaySafeInsets: effectiveSafeInsets,
@@ -913,20 +876,8 @@ private struct TicketDetailPresenter: View {
 
     private func triggerDismiss() {
         let library = store.library
-        // 松手帧复用会话已持有的记录与海报匹配，避免在首帧重复查模型库；翻页到新记录才回查。
-        let rec: MovieRecord?
-        if currentRecordID == controller.session?.record.id {
-            rec = controller.session?.record
-        } else {
-            rec = library.record(id: currentRecordID)
-        }
-        let match: PosterMatch?
-        if rec?.id == controller.session?.record.id {
-            match = controller.session?.match
-        } else {
-            match = rec.flatMap { library.poster(for: $0) }
-        }
-        controller.dismiss(record: rec, match: match)
+        let record = library.record(id: currentRecordID)
+        controller.dismiss(record: record, match: record.flatMap { library.poster(for: $0) })
     }
 }
 

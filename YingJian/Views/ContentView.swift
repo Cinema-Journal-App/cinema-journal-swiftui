@@ -17,11 +17,10 @@ struct DetailRoute: Hashable {
     let recordID: String
     let sourceID: String
     var scope: DetailScope = .all
-    var transition: DetailTransitionStyle = .zoom
 }
 
-/// 影院总览与整理相关页面的路由
-enum ToolRoute: Hashable {
+/// 主导航栈。首页海报的同树转场仍由 TicketTransitionController 管理。
+enum MainRoute: Hashable {
     case search
     case stats
     case cinemas
@@ -29,6 +28,43 @@ enum ToolRoute: Hashable {
     case cinema(String)
     case cinemaMerge
     case titleFix
+    case detail(DetailRoute)
+}
+
+/// 页面与顶栏共享的选择和弹窗。进入新页面再初始化，退回上一级保留原来的筛选和排序。
+@MainActor
+@Observable
+final class MainNavigation {
+    var path: [MainRoute] = [] {
+        didSet {
+            finishingPop = false
+            if path.last != .search { searchActive = false }
+            guard path.count > oldValue.count else { return }
+            switch path.last {
+            case .search: filter = RecordFilter()
+            case .cinemas: cinemaSort = .visits
+            case .viewingMap: mapFullscreen = false
+            default: break
+            }
+        }
+    }
+
+    // 侧滑松手确认后就开始变换，NavigationStack 在退场结束后才回写路径。
+    var finishingPop = false
+    var barRoute: MainRoute? { finishingPop ? path.dropLast().last : path.last }
+
+    var filter = RecordFilter()
+    var searchActive = false
+    var showReport = false
+    var cinemaSort = CinemaOverviewView.Sort.visits
+    var cinemaSheet: CinemaDetailView.Sheet?
+    var canEditCinema = false
+    var mapFullscreen = false
+    var detail: DetailPagerState?
+}
+
+extension EnvironmentValues {
+    @Entry var usesUnifiedTopBar = false
 }
 
 /// 首页弹出的表单
@@ -58,7 +94,7 @@ struct ContentView: View {
     @AppStorage(Appearance.storageKey) private var appearance = Appearance.system
     @AppStorage(Appearance.preferFullRefreshRateKey) private var preferFullRefreshRate = false
     @AppStorage(HomeLayout.storageKey) private var layout = HomeLayout.wall
-    @State private var path = NavigationPath()
+    @State private var navigation = MainNavigation()
     @State private var sheet: HomeSheet?
     @State private var sharedQueue: [UIImage] = []
     @State private var undoTrigger = 0
@@ -77,13 +113,14 @@ struct ContentView: View {
     }
 
     private var showFAB: Bool {
-        !store.records.isEmpty && path.isEmpty
+        !store.records.isEmpty && navigation.path.isEmpty
     }
 
     var body: some View {
+        @Bindable var navigation = navigation
         let toolbarLock = HomeToolbarLock(controller: ticketTransition)
         ZStack {
-            NavigationStack(path: $path) {
+            NavigationStack(path: $navigation.path) {
                 Group {
                     if store.records.isEmpty {
                         ContentUnavailableView {
@@ -99,45 +136,44 @@ struct ContentView: View {
                         HomeView(
                             zoom: zoom,
                             play: { screening = $0 },
-                            pushDetail: pushDetail,
-                            topBarInset: usesUnifiedTopBar ? 48 : 0
+                            pushDetail: pushDetail
                         )
-                        .environment(\.heroAutoplayPaused, scenePhase != .active || !path.isEmpty || sheet != nil || screening != nil)
+                        .environment(\.heroAutoplayPaused, scenePhase != .active || !navigation.path.isEmpty || sheet != nil || screening != nil)
                     }
                 }
                 .background(Palette.background)
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar(usesUnifiedTopBar ? .hidden : .visible, for: .navigationBar)
-                .navigationDestination(for: DetailRoute.self) { route in
-                    if route.transition == .zoom {
-                        MovieDetailPager(route: route, library: store.library)
-                            .toolbar(.visible, for: .navigationBar)
-                            .zoomDestination(route.sourceID, in: zoom)
-                    } else {
-                        MovieDetailPager(route: route, library: store.library)
-                            .toolbar(.visible, for: .navigationBar)
-                    }
-                }
-                .navigationDestination(for: ToolRoute.self) { route in
+                .mainNavigationBar(unified: usesUnifiedTopBar)
+                .navigationDestination(for: MainRoute.self) { route in
                     Group {
                         switch route {
-                        case .search: SearchView(zoom: zoom)
-                        case .stats: StatsView(zoom: zoom)
-                        case .viewingMap: ViewingMapView(cities: ViewingCity.grouped(store.records))
-                        case .cinemas: CinemaOverviewView()
-                        case .cinema(let name): CinemaDetailView(name: name, zoom: zoom)
-                        case .cinemaMerge: CinemaMergeView()
-                        case .titleFix: TitleFixView()
+                        case .search:
+                            SearchView(zoom: zoom, filter: $navigation.filter, searchActive: $navigation.searchActive)
+                        case .stats:
+                            StatsView(zoom: zoom, showReport: $navigation.showReport)
+                        case .viewingMap:
+                            ViewingMapView(cities: ViewingCity.grouped(store.records), isFullscreen: $navigation.mapFullscreen)
+                        case .cinemas:
+                            CinemaOverviewView(sort: $navigation.cinemaSort)
+                        case .cinema(let name):
+                            CinemaDetailView(name: name, zoom: zoom)
+                        case .cinemaMerge:
+                            CinemaMergeView()
+                        case .titleFix:
+                            TitleFixView()
+                        case .detail(let detail):
+                            MovieDetailPager(route: detail, store: store)
+                                .zoomDestination(detail.sourceID, in: zoom)
                         }
                     }
-                    .toolbar(.visible, for: .navigationBar)
+                    .mainNavigationBar(unified: usesUnifiedTopBar)
                 }
                 .toolbar {
                     if !usesUnifiedTopBar {
                         ToolbarItem(placement: .topBarLeading) {
                             if !store.records.isEmpty {
                                 Button {
-                                    path.append(ToolRoute.stats)
+                                    navigation.path.append(.stats)
                                 } label: {
                                     Image(systemName: "chart.bar")
                                         .foregroundStyle(Palette.ink)
@@ -149,7 +185,7 @@ struct ContentView: View {
                         ToolbarItemGroup(placement: .topBarTrailing) {
                             if !store.records.isEmpty {
                                 Button {
-                                    path.append(ToolRoute.search)
+                                    navigation.path.append(.search)
                                 } label: {
                                     Image(systemName: "magnifyingglass")
                                         .foregroundStyle(Palette.ink)
@@ -187,40 +223,17 @@ struct ContentView: View {
             if #available(iOS 26.0, *), usesUnifiedTopBar {
                 UnifiedTopBarOverlay(
                     controller: ticketTransition,
-                    safeAreaInsets: safeAreaInsets,
-                    visible: path.isEmpty,
-                    hasRecords: !store.records.isEmpty,
-                    syncLabel: store.syncConfig == nil ? "设置同步" : "立即同步",
-                    syncSymbol: store.syncError == nil
-                        ? "arrow.triangle.2.circlepath"
-                        : "exclamationmark.arrow.triangle.2.circlepath",
-                    syncHasError: store.syncError != nil,
-                    isSyncing: store.isSyncing,
-                    onStats: { path.append(ToolRoute.stats) },
-                    onSearch: { path.append(ToolRoute.search) },
-                    onSync: {
-                        if store.syncConfig == nil {
-                            sheet = .syncSettings
-                        } else {
-                            Task { await store.syncNow() }
-                        }
-                    },
-                    syncMenuContent: {
-                        Section(syncStatus) {
-                            Button("同步设置", systemImage: "gearshape") { sheet = .syncSettings }
-                        }
-                    },
-                    moreMenuContent: {
-                        moreMenuItems
-                    }
-                )
+                    safeAreaInsets: safeAreaInsets
+                ) {
+                    syncButton
+                    moreMenu
+                }
             }
         }
         .animation(.snappy(duration: 0.24), value: showFAB)
         .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { safeAreaInsets = $0 }
-        .onChange(of: usesUnifiedTopBar, initial: true) { _, value in
-            ticketTransition.usesUnifiedTopBar = value
-        }
+        .environment(navigation)
+        .environment(\.usesUnifiedTopBar, usesUnifiedTopBar)
         .overlay(alignment: .bottom) {
             if let pending = store.pendingUndo, !ticketTransition.blocksHomeInteraction {
                 UndoDeleteToast(
@@ -318,12 +331,12 @@ struct ContentView: View {
 
     private func pushDetail(_ route: DetailRoute, animated: Bool) {
         if animated {
-            path.append(route)
+            navigation.path.append(.detail(route))
         } else {
             var tx = Transaction(animation: nil)
             tx.disablesAnimations = true
             withTransaction(tx) {
-                path.append(route)
+                navigation.path.append(.detail(route))
             }
         }
     }
@@ -349,7 +362,7 @@ struct ContentView: View {
             }
             Section {
                 Button("观影统计", systemImage: "chart.bar") {
-                    path.append(ToolRoute.stats)
+                    navigation.path.append(.stats)
                 }
             }
         }
@@ -364,8 +377,7 @@ struct ContentView: View {
         Menu {
             moreMenuItems
         } label: {
-            Image(systemName: "ellipsis")
-                .foregroundStyle(Palette.ink)
+            MainBarIcon(symbol: "ellipsis")
         }
         .accessibilityLabel("更多")
     }
@@ -377,10 +389,10 @@ struct ContentView: View {
                 Button("同步设置", systemImage: "gearshape") { sheet = .syncSettings }
             }
         } label: {
-            Image(systemName: store.syncError == nil
-                  ? "arrow.triangle.2.circlepath"
-                  : "exclamationmark.arrow.triangle.2.circlepath")
-                .foregroundStyle(store.syncError == nil ? Palette.ink : Palette.accent)
+            MainBarIcon(
+                symbol: store.syncError == nil ? "arrow.triangle.2.circlepath" : "exclamationmark.arrow.triangle.2.circlepath",
+                color: store.syncError == nil ? Palette.ink : Palette.accent
+            )
                 .symbolEffect(.pulse, isActive: store.isSyncing)
         } primaryAction: {
             if store.syncConfig == nil {
@@ -420,210 +432,6 @@ private struct HomeToolbarLock: ViewModifier {
 
     func body(content: Content) -> some View {
         content.disabled(controller.blocksHomeInteraction)
-    }
-}
-
-/// iOS 26+ 统一顶层 Liquid Glass 融合顶栏：首页与详情共用同一 GlassEffectContainer 与 @Namespace，
-/// 打开/关闭影片详情时左侧「统计 ↔ 返回」与右侧三图标胶囊原地液态融合形变，页码胶囊 materialize 进出。
-@available(iOS 26.0, *)
-private struct UnifiedTopBarOverlay<SyncMenu: View, MoreMenu: View>: View {
-    let controller: TicketTransitionController
-    let safeAreaInsets: EdgeInsets
-    let visible: Bool
-    let hasRecords: Bool
-    let syncLabel: String
-    let syncSymbol: String
-    let syncHasError: Bool
-    let isSyncing: Bool
-    let onStats: () -> Void
-    let onSearch: () -> Void
-    let onSync: () -> Void
-    @ViewBuilder let syncMenuContent: () -> SyncMenu
-    @ViewBuilder let moreMenuContent: () -> MoreMenu
-
-    @Namespace private var glass
-    @Environment(\.horizontalSizeClass) private var sizeClass
-
-    var body: some View {
-        let showingDetail = controller.isActive && controller.enterLaunched && !controller.isClosing
-        let chrome = controller.detailChrome
-
-        VStack(spacing: 0) {
-            GlassEffectContainer(spacing: 16) {
-                Group {
-                    if sizeClass == .compact {
-                        HStack(spacing: 16) {
-                            leadingControl(showingDetail: showingDetail, chrome: chrome)
-                            pagePillSlot(showingDetail: showingDetail, chrome: chrome)
-                            Spacer(minLength: 8)
-                            trailingCapsule(showingDetail: showingDetail, chrome: chrome)
-                        }
-                    } else {
-                        ZStack {
-                            HStack {
-                                leadingControl(showingDetail: showingDetail, chrome: chrome)
-                                Spacer()
-                                trailingCapsule(showingDetail: showingDetail, chrome: chrome)
-                            }
-                            pagePillSlot(showingDetail: showingDetail, chrome: chrome)
-                        }
-                    }
-                }
-            }
-            .animation(.spring(response: 0.40, dampingFraction: 0.86), value: showingDetail)
-            .padding(.horizontal, 20)
-            .padding(.leading, safeAreaInsets.leading)
-            .padding(.trailing, safeAreaInsets.trailing)
-            .frame(height: 44)
-            .padding(.top, max(8, safeAreaInsets.top))
-
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .ignoresSafeArea()
-        .opacity(visible ? 1 : 0)
-        .allowsHitTesting(visible)
-        .accessibilityHidden(!visible)
-        .animation(.easeOut(duration: 0.16), value: visible)
-    }
-
-    @ViewBuilder
-    private func leadingControl(showingDetail: Bool, chrome: DetailChromeState) -> some View {
-        if showingDetail {
-            Button {
-                chrome.onClose?()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 17, weight: .medium))
-                    .imageScale(.large)
-                    .foregroundStyle(Palette.ink)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("返回")
-            .glassEffect(.regular.interactive(), in: .circle)
-            .glassEffectID("leading", in: glass)
-            .glassEffectTransition(.matchedGeometry)
-        } else if hasRecords {
-            Button(action: onStats) {
-                Image(systemName: "chart.bar")
-                    .font(.system(size: 17, weight: .medium))
-                    .imageScale(.large)
-                    .foregroundStyle(Palette.ink)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("观影统计")
-            .glassEffect(.regular.interactive(), in: .circle)
-            .glassEffectID("leading", in: glass)
-            .glassEffectTransition(.matchedGeometry)
-        }
-    }
-
-    @ViewBuilder
-    private func pagePillSlot(showingDetail: Bool, chrome: DetailChromeState) -> some View {
-        if showingDetail, chrome.pageTotal > 1, let idx = chrome.pageIndex {
-            Text(verbatim: "\(idx + 1) / \(chrome.pageTotal)")
-                .font(Typeface.mono(12))
-                .foregroundStyle(Palette.ink.opacity(0.85))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .glassEffect(.regular, in: .capsule)
-                .accessibilityLabel("第 \(idx + 1) 部，共 \(chrome.pageTotal) 部，左右滑动切换")
-                .glassEffectID("pagePill", in: glass)
-                .glassEffectTransition(.materialize)
-                .modifier(DetailPagePillDragFade(controller: controller))
-        }
-    }
-
-    @ViewBuilder
-    private func trailingCapsule(showingDetail: Bool, chrome: DetailChromeState) -> some View {
-        if showingDetail {
-            HStack(spacing: 11) {
-                barIconButton("play.rectangle", label: "放映全部", disabled: !chrome.hasRecord) {
-                    chrome.onPlay?()
-                }
-                barIconButton("square.and.arrow.up", label: "分享票根", disabled: !chrome.hasRecord) {
-                    chrome.onShare?()
-                }
-                barIconButton("pencil", label: "编辑", disabled: !chrome.hasRecord) {
-                    chrome.onEdit?()
-                }
-            }
-            .padding(.horizontal, 2)
-            .glassEffect(.regular.interactive(), in: .capsule)
-            .glassEffectID("trailing", in: glass)
-            .glassEffectTransition(.matchedGeometry)
-        } else {
-            HStack(spacing: 11) {
-                if hasRecords {
-                    barIconButton("magnifyingglass", label: "搜索与筛选", disabled: false, action: onSearch)
-                }
-                Menu {
-                    syncMenuContent()
-                } label: {
-                    Image(systemName: syncSymbol)
-                        .font(.system(size: 17, weight: .medium))
-                        .imageScale(.large)
-                        .foregroundStyle(syncHasError ? Palette.accent : Palette.ink)
-                        .symbolEffect(.pulse, isActive: isSyncing)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                } primaryAction: {
-                    onSync()
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(syncLabel)
-
-                Menu {
-                    moreMenuContent()
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 17, weight: .medium))
-                        .imageScale(.large)
-                        .foregroundStyle(Palette.ink)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("更多")
-            }
-            .padding(.horizontal, 2)
-            .glassEffect(.regular.interactive(), in: .capsule)
-            .glassEffectID("trailing", in: glass)
-            .glassEffectTransition(.matchedGeometry)
-        }
-    }
-
-    private func barIconButton(
-        _ symbol: String,
-        label: String,
-        disabled: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 17, weight: .medium))
-                .imageScale(.large)
-                .foregroundStyle(Palette.ink)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .disabled(disabled)
-    }
-}
-
-/// 隔离页码胶囊的跟手淡出，避免拖动期间重建顶层 UnifiedTopBarOverlay。
-private struct DetailPagePillDragFade: ViewModifier {
-    let controller: TicketTransitionController
-
-    func body(content: Content) -> some View {
-        let opacity = max(0, 1 - controller.drag.progress * 2.4)
-        content.visualEffect { view, _ in view.opacity(opacity) }
     }
 }
 

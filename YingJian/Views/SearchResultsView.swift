@@ -1,14 +1,14 @@
 import SwiftUI
 import MovieTrackerCore
 
-/// 点顶栏搜索按钮进入的搜索与多维筛选页：使用系统原生 `.searchable` + 结构化筛选条，默认不占用首页空间
+/// 顶栏搜索和结构化筛选共用一份条件，进入场次详情不会丢失搜索结果。
 struct SearchView: View {
     let zoom: Namespace.ID
+    @Binding var filter: RecordFilter
+    @Binding var searchActive: Bool
 
     @Environment(MovieStore.self) private var store
-    @AppStorage(HomeLayout.storageKey) private var layout = HomeLayout.wall
-    @State private var filter = RecordFilter()
-    @State private var searchActive = false
+    @Environment(\.usesUnifiedTopBar) private var usesUnifiedTopBar
     @State private var didAutoFocus = false
 
     var body: some View {
@@ -39,24 +39,13 @@ struct SearchView: View {
         .navigationTitle("搜索与筛选")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    withAnimation(.snappy(duration: 0.22)) {
-                        layout = layout == .wall ? .tickets : .wall
-                    }
-                } label: {
-                    Image(systemName: layout == .wall ? HomeLayout.tickets.icon : HomeLayout.wall.icon)
-                        .foregroundStyle(Palette.ink)
+            if !usesUnifiedTopBar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    SearchLayoutButton()
                 }
-                .accessibilityLabel(layout == .wall ? "切换为票根卡片" : "切换为海报墙")
             }
         }
-        .searchable(
-            text: $filter.query,
-            isPresented: $searchActive,
-            placement: .navigationBarDrawer(displayMode: .always),
-            prompt: "片名、影院、城市、制式、备注"
-        )
+        .modifier(MainSearchDrawer(text: $filter.query, prompt: "片名、影院、城市、制式、备注", active: $searchActive))
         .onAppear {
             guard !didAutoFocus, !filter.isActive else { return }
             didAutoFocus = true
@@ -288,6 +277,41 @@ struct SearchView: View {
     }
 }
 
+struct SearchLayoutButton: View {
+    @AppStorage(HomeLayout.storageKey) private var layout = HomeLayout.wall
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) {
+                layout = layout == .wall ? .tickets : .wall
+            }
+        } label: {
+            MainBarIcon(symbol: layout == .wall ? HomeLayout.tickets.icon : HomeLayout.wall.icon)
+                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+        }
+        .accessibilityLabel(layout == .wall ? "切换为票根卡片" : "切换为海报墙")
+    }
+}
+
+/// 使用系统导航栏时才挂载搜索抽屉，避免聚焦后产生第二行搜索框。
+struct MainSearchDrawer: ViewModifier {
+    @Environment(\.usesUnifiedTopBar) private var usesUnifiedTopBar
+    @Binding var text: String
+    let prompt: String
+    var active: Binding<Bool>?
+
+    func body(content: Content) -> some View {
+        if usesUnifiedTopBar {
+            content
+        } else if let active {
+            content.searchable(text: $text, isPresented: active, placement: .navigationBarDrawer(displayMode: .always), prompt: prompt)
+        } else {
+            content.searchable(text: $text, placement: .navigationBarDrawer(displayMode: .automatic), prompt: prompt)
+        }
+    }
+}
+
 /// 搜索与筛选结果：与首页共用海报墙 / 票根卡片布局，点进详情后左右滑动只在结果里切换
 struct SearchResultsView: View {
     let filter: RecordFilter
@@ -346,7 +370,7 @@ struct SearchResultsView: View {
                             .padding(.horizontal, wide ? 24 : 20)
                         VStack(spacing: 0) {
                             ForEach(Array(cinemas.prefix(6).enumerated()), id: \.element.id) { index, cinema in
-                                NavigationLink(value: ToolRoute.cinema(cinema.name)) {
+                                NavigationLink(value: MainRoute.cinema(cinema.name)) {
                                     CinemaResultRow(cinema: cinema)
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 10)
@@ -429,12 +453,12 @@ struct SearchResultsView: View {
         let route = DetailRoute(recordID: record.id, sourceID: source, scope: .list(ids))
         switch layout {
         case .wall:
-            NavigationLink(value: route) {
+            NavigationLink(value: MainRoute.detail(route)) {
                 PosterTile(record: record, match: match, zoom: zoom, sourceID: source)
             }
             .buttonStyle(.plain)
         case .tickets:
-            NavigationLink(value: route) {
+            NavigationLink(value: MainRoute.detail(route)) {
                 TicketCard(record: record, match: match, ordinal: library.ordinal(of: record.id), height: ticketHeight)
             }
             .buttonStyle(.plain)

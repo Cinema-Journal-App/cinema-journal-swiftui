@@ -232,6 +232,8 @@ struct RecordFormView: View {
                         .listRowBackground(Palette.surface)
                     }
                 }
+                // 为中文输入法候选栏留出一行，避免挡住正在核对的字段。
+                .safeAreaPadding(.bottom, focus == nil ? 0 : 44)
                 .scrollDismissesKeyboard(.interactively)
                 .scrollContentBackground(.hidden)
                 // 宽的时候原图在表单右边一栏，对照着核对

@@ -33,6 +33,8 @@ private struct MapCityPin: Identifiable {
 
 struct ViewingMapView: View {
     let cities: [ViewingCity]
+    @Binding var isFullscreen: Bool
+    @Environment(\.usesUnifiedTopBar) private var usesUnifiedTopBar
     @Environment(MovieStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var cameraStore = MapCameraStore()
@@ -56,7 +58,6 @@ struct ViewingMapView: View {
 
     @State private var position: MapCameraPosition = .automatic
     @State private var selected: String?
-    @State private var isFullscreen = false
     @State private var level: SheetLevel = .medium
     @State private var mapSize: CGSize = .zero
     @State private var points: [String: CLLocationCoordinate2D] = [:]
@@ -89,7 +90,7 @@ struct ViewingMapView: View {
                 } description: {
                     Text("在影院详情中设置城市，就能在地图上看到观影足迹。")
                 } actions: {
-                    NavigationLink("去影院总览", value: ToolRoute.cinemas)
+                    NavigationLink("去影院总览", value: MainRoute.cinemas)
                 }
             } else {
                 GeometryReader { bounds in
@@ -118,7 +119,7 @@ struct ViewingMapView: View {
         .navigationTitle(cities.isEmpty ? "观影地图" : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !cities.isEmpty {
+            if !usesUnifiedTopBar && !cities.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { isFullscreen.toggle() } label: {
                         Image(systemName: isFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
@@ -671,7 +672,7 @@ private struct ViewingMapSheet: View {
             subtitle = pending ? "正在匹配地址…" : "等待匹配"
         }
         return HStack(spacing: 6) {
-            NavigationLink(value: ToolRoute.cinema(site.name)) {
+            NavigationLink(value: MainRoute.cinema(site.name)) {
                 HStack(spacing: 12) {
                     ChainBadge(chain: cinemaChain(site.name))
                     row(site.name, subtitle: subtitle, visits: site.visits)

@@ -12,7 +12,6 @@ struct HomeView: View {
     let zoom: Namespace.ID
     let play: (Screening) -> Void
     let pushDetail: (DetailRoute, Bool) -> Void
-    var topBarInset: CGFloat = 0
 
     @State private var pendingDelete: MovieRecord?
     @State private var editing: MovieRecord?
@@ -84,14 +83,13 @@ struct HomeView: View {
             }
             // 时间轴代替系统滚动条
             .scrollIndicators(.hidden)
-            .contentMargins(.top, topBarInset, for: .scrollContent)
             .onGeometryChange(for: CGFloat.self) { $0.size.width - 32 } action: { contentWidth = $0 }
             .overlay {
                 if feed.rows.count > 12 {
                     TimeScrubber(feed: feed, tracker: tracker) { mark in
                         proxy.scrollTo(mark.rowID, anchor: .top)
                     }
-                    .padding(.top, topBarInset + 8)
+                    .padding(.top, 8)
                     .padding(.bottom, 88)
                 }
             }
@@ -302,17 +300,17 @@ private struct Masthead: View {
     /// 电影、影院、城市分别进入片名纠错、影院总览和观影地图
     @ViewBuilder
     private func stats(fill: Bool) -> some View {
-        NavigationLink(value: ToolRoute.titleFix) {
+        NavigationLink(value: MainRoute.titleFix) {
             stat(library.records.count, "部电影", fill: fill, linked: true)
         }
         .buttonStyle(.plain)
         .accessibilityHint("打开片名纠错")
-        NavigationLink(value: ToolRoute.cinemas) {
+        NavigationLink(value: MainRoute.cinemas) {
             stat(library.cinemaCount, "家影院", fill: fill, linked: true)
         }
         .buttonStyle(.plain)
         .accessibilityHint("打开影院总览")
-        NavigationLink(value: ToolRoute.viewingMap) {
+        NavigationLink(value: MainRoute.viewingMap) {
             stat(library.regionCount, "座城市", fill: fill, linked: true)
         }
         .buttonStyle(.plain)
