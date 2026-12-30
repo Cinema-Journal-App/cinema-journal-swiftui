@@ -70,6 +70,7 @@ struct ShareCardPalette {
 
 struct TicketShareCardView: View {
     let record: MovieRecord
+    let fields: [RecordCustomField]
     let posterImage: UIImage?
     let ordinal: Int?
     let yearOrdinal: Int?
@@ -183,6 +184,9 @@ struct TicketShareCardView: View {
                         if let note = record.note, !note.isEmpty {
                             metaRow("备注", note)
                         }
+                        ForEach(fields.indices, id: \.self) { index in
+                            metaRow(fields[index].name, fields[index].value)
+                        }
                     }
                 }
                 .padding(.horizontal, 22)
@@ -239,7 +243,7 @@ struct TicketShareCardView: View {
         .frame(width: 400)
     }
 
-    // MARK: 横版 (600×315pt, @2x -> 1200×630px)
+    // MARK: 横版（宽 600pt，自定义栏按内容撑高）
 
     private var landscapeBody: some View {
         ZStack {
@@ -302,6 +306,9 @@ struct TicketShareCardView: View {
                         compactRow("影院", record.cinema.isEmpty ? "—" : record.cinema)
                         compactRow("影厅", [record.hall, record.seat].filter { !$0.isEmpty }.joined(separator: " · "))
                         compactRow("票价", record.price != nil ? formatPrice(record.price, currency: record.currency) : "—", mono: true)
+                        ForEach(fields.indices, id: \.self) { index in
+                            compactRow(fields[index].name, fields[index].value, lineLimit: nil)
+                        }
                     }
 
                     SharePerforation(color: pal.muted.opacity(0.40), horizontal: true)
@@ -326,7 +333,8 @@ struct TicketShareCardView: View {
                 .padding(.horizontal, 22)
                 .padding(.vertical, 18)
             }
-            .frame(width: 564, height: 279)
+            .frame(width: 564)
+            .frame(minHeight: 279)
             .background(pal.surface)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(
@@ -335,7 +343,7 @@ struct TicketShareCardView: View {
             )
             .padding(18)
         }
-        .frame(width: 600, height: 315)
+        .frame(width: 600)
     }
 
     private func pill(_ text: String, color: Color) -> some View {
@@ -386,16 +394,18 @@ struct TicketShareCardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func compactRow(_ label: String, _ value: String, mono: Bool = false) -> some View {
+    private func compactRow(_ label: String, _ value: String, mono: Bool = false, lineLimit: Int? = 1) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(label)
                 .font(.system(size: 11))
                 .foregroundStyle(pal.muted)
-                .frame(width: 28, alignment: .leading)
+                .frame(minWidth: 28, maxWidth: 100, alignment: .leading)
+                .fixedSize()
             Text(value.isEmpty ? "—" : value)
                 .font(mono ? Typeface.mono(12.5, weight: .medium) : .system(size: 12.5, weight: .medium))
                 .foregroundStyle(pal.ink)
-                .lineLimit(1)
+                .lineLimit(lineLimit)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -798,6 +808,7 @@ private struct SharePerforation: View {
 enum ShareCardRenderer {
     static func renderTicket(
         record: MovieRecord,
+        sharedFields: Set<Int>,
         library: Library,
         style: ShareCardStyle,
         layout: TicketCardLayout
@@ -806,6 +817,7 @@ enum ShareCardRenderer {
         let posterImage = await loadPoster(path: posterPath, preferredSizes: ["w500", "w342"])
         let view = TicketShareCardView(
             record: record,
+            fields: (record.customFields ?? []).enumerated().compactMap { sharedFields.contains($0.offset) ? $0.element : nil },
             posterImage: posterImage,
             ordinal: library.ordinal(of: record.id),
             yearOrdinal: library.yearOrdinal(of: record.id),

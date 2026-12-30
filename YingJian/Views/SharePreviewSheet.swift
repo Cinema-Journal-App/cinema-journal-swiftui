@@ -33,6 +33,7 @@ struct SharePreviewSheet: View {
 
     @State private var style: ShareCardStyle = .dark
     @State private var ticketLayout: TicketCardLayout = .portrait
+    @State private var sharedFields: Set<Int> = []
     @State private var reviewYear: Int
     @State private var rendered: UIImage?
     @State private var pngData: Data?
@@ -51,6 +52,7 @@ struct SharePreviewSheet: View {
         let style: ShareCardStyle
         let layout: TicketCardLayout
         let year: Int
+        let fields: Set<Int>
     }
 
     init(mode: Mode) {
@@ -88,6 +90,9 @@ struct SharePreviewSheet: View {
         NavigationStack {
             VStack(spacing: 0) {
                 controlsBar
+                if case .ticket(let record) = mode, let fields = record.customFields, !fields.isEmpty {
+                    fieldMenu(fields)
+                }
                 Rectangle().fill(Palette.hairline).frame(height: 1)
 
                 ScrollView {
@@ -135,7 +140,7 @@ struct SharePreviewSheet: View {
             .safeAreaInset(edge: .bottom) {
                 bottomBar
             }
-            .task(id: RenderKey(revision: store.revision, style: style, layout: ticketLayout, year: reviewYear)) {
+            .task(id: RenderKey(revision: store.revision, style: style, layout: ticketLayout, year: reviewYear, fields: sharedFields)) {
                 await renderCard()
             }
         }
@@ -143,6 +148,36 @@ struct SharePreviewSheet: View {
     }
 
     // MARK: - 顶部选项栏
+
+    private func fieldMenu(_ fields: [RecordCustomField]) -> some View {
+        Menu {
+            ForEach(fields.indices, id: \.self) { index in
+                Toggle(isOn: Binding(
+                    get: { sharedFields.contains(index) },
+                    set: { show in
+                        if show { sharedFields.insert(index) } else { sharedFields.remove(index) }
+                        rendered = nil
+                        pngData = nil
+                    }
+                )) {
+                    Text(verbatim: "\(fields[index].name) · \(fields[index].value)")
+                }
+            }
+        } label: {
+            HStack {
+                Label("显示自定义栏", systemImage: "list.bullet")
+                Spacer()
+                Text(sharedFields.isEmpty ? "全部隐藏" : "已选 \(sharedFields.count) 项")
+                    .foregroundStyle(Palette.muted)
+                Image(systemName: "chevron.up.chevron.down")
+            }
+            .font(.subheadline)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .menuActionDismissBehavior(.disabled)
+    }
 
     private var controlsBar: some View {
         HStack(spacing: 12) {
@@ -240,9 +275,9 @@ struct SharePreviewSheet: View {
                     )
                 }
                 .buttonStyle(.plain)
-                .disabled(rendered == nil || saveState == .saving)
+                .disabled(rendered == nil || isRendering || saveState == .saving)
 
-                if let rendered, let pngData {
+                if let rendered, let pngData, !isRendering {
                     ShareLink(
                         item: ShareablePNG(data: pngData, filename: exportFilename),
                         preview: SharePreview(exportFilename, image: Image(uiImage: rendered))
@@ -280,13 +315,14 @@ struct SharePreviewSheet: View {
     private func renderCard() async {
         isRendering = true
         saveState = .idle
-        defer { isRendering = false }
+        defer { if !Task.isCancelled { isRendering = false } }
 
         let image: UIImage?
         switch mode {
         case .ticket(let record):
             image = await ShareCardRenderer.renderTicket(
                 record: record,
+                sharedFields: sharedFields,
                 library: store.library,
                 style: style,
                 layout: ticketLayout

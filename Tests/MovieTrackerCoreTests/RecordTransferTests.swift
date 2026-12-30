@@ -46,7 +46,7 @@ import Testing
     }
 
     @Test func csvExportIncludesBOMHeaderAndEscapingAndRoundTrips() throws {
-        let data = RecordTransfer.exportCSV(sample)
+        let data = try RecordTransfer.exportCSV(sample)
         #expect(data.starts(with: [0xEF, 0xBB, 0xBF]))
         let text = try #require(String(data: data.dropFirst(3), encoding: .utf8))
         #expect(text.hasPrefix("影片,日期,地区,格式,影院,影厅,座位,票价,币种,备注,特效厅标注\n"))

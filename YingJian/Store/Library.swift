@@ -58,6 +58,7 @@ struct Library {
     /// 录入表单的联想（按出现次数排序，与网页版一致）
     let cinemas: [String]
     let regions: [String]
+    let customFieldNames: [String]
     let regionByCinema: [String: String]
 
     private let byID: [String: MovieRecord]
@@ -121,6 +122,7 @@ struct Library {
         let stored = payload.records
         cinemas = rankedValues(stored.map(\.cinema).filter { $0 != "?" && $0 != "？" })
         regions = rankedValues(stored.map(\.region))
+        customFieldNames = rankedValues(stored.flatMap { $0.customFields ?? [] }.map(\.name))
         regionByCinema = learnRegionMap(stored)
 
         posters = payload.posters

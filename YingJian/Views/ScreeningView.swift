@@ -1045,6 +1045,11 @@ private struct CoverFlowTicketBack: View {
                     if let note = record.note, !note.isEmpty {
                         metaRow("备注", note, lineLimit: 4)
                     }
+                    if let fields = record.customFields {
+                        ForEach(fields.indices, id: \.self) { index in
+                            metaRow(fields[index].name, fields[index].value, lineLimit: 4)
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

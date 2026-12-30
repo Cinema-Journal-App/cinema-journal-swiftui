@@ -1,6 +1,6 @@
 # 同步协议规范
 
-**版本：** schema 5（无 `apiKeys` 时回退为 schema 4；同时无影院校正时沿用 schema 3）
+**版本**　含自定义栏时为 schema 6。其余快照有 `apiKeys` 时为 5，仅有影院校正时为 4，两者都没有时为 3。
 **参考实现：** `movie-tracker`（TypeScript）→ `src/lib/records.ts`
 
 ---
@@ -33,7 +33,7 @@ WebDAV 服务器上只有一个文件：
 
 ```json
 {
-  "schema": 5,
+  "schema": 6,
   "records": [ <MovieRecord>, ... ],
   "tombstones": [ <Tombstone>, ... ],
   "posters": { "<title|year>": <PosterEntry>, ... },
@@ -59,6 +59,7 @@ WebDAV 服务器上只有一个文件：
   "price": 65.0,
   "currency": "CNY",
   "note": null,
+  "customFields": [{"name": "同行人", "value": "小林"}, {"name": "票类", "value": "会员票"}],
   "special": null,
   "region": "北京",
   "year": 2024,
@@ -70,6 +71,12 @@ WebDAV 服务器上只有一个文件：
 - `price`：浮点数或 null
 - `currency`：`CNY`/`HKD`/`MOP`/`TWD`/`USD`/`EUR`/`JPY`/`KRW`，缺省视为 CNY
 - `updatedAt`：毫秒时间戳，0 表示旧数据迁移来的
+
+### 自定义栏（可选，schema 6）
+
+`customFields` 是有序数组，允许同名。保存时去掉 `name` 和 `value` 两端的空白，保留内容中的换行。两项都空时跳过该栏，只填一项时提示补全。无自定义栏的记录省略该属性。修改或清空自定义栏与其他编辑一样更新整条记录的 `updatedAt`。分享时的选中状态只在当前预览有效。
+
+任一记录含有自定义栏时，快照使用 schema 6。旧客户端遇到更高版本时停止同步。移除最后一个自定义栏后，按剩余数据决定版本。普通 JSON 在记录中保留此数组。CSV 仅在有自定义栏时追加「自定义栏」列，每格为 JSON 数组或空白，导入也接受列名 `customFields`。
 
 ### Tombstone
 
@@ -114,11 +121,11 @@ WebDAV 服务器上只有一个文件：
 - 「同步 TMDB / OMDb Key」默认关闭。同步时保留远端现有的 `apiKeys`，本机不保存收到的 Key，也不上传本机 Key。云端 AI 识别 Key、WebDAV 密码和加密口令始终不参与同步。
 - 开启时以本机非空 Key 和 `updatedAt: 0` 参与合并，空值跳过。更换 WebDAV 地址或用户名后，旧账号的同步时间戳和清空标记不再沿用。
 - 启用同步后，编辑和导入只为实际改变的 Key 更新时间戳。主动清空时保留 `value: ""` 和清空时间，以便其他设备同步删除。
-- 有任一 Key 或清空标记时使用 schema 5，旧版客户端读取后中止同步。没有这些字段时按影院校正情况回退到 schema 4 或 3。
+- 有任一 Key 或清空标记时至少使用 schema 5，旧版客户端读取后中止同步。
 
 ### 完整离线备份
 
-两端共用 `yingjian-backup` 版本 1。备份使用 schema 3 或 4，省略顶层 `apiKeys`。本机非空的 TMDB 和 OMDb Key 以明文分别写入 `settings.tmdbKey`、`settings.omdbKey`，与同步开关无关。合并和替换均只恢复文件中非空的 Key。备份不含云端 AI 识别 Key、WebDAV 密码和加密口令。
+各端共用 `yingjian-backup` 版本 1。备份按记录和影院校正使用 schema 3、4 或 6，省略顶层 `apiKeys`。本机非空的 TMDB 和 OMDb Key 以明文分别写入 `settings.tmdbKey`、`settings.omdbKey`，与同步开关无关。合并和替换均只恢复文件中非空的 Key。备份不含云端 AI 识别 Key、WebDAV 密码和加密口令。
 
 ## 合并规则
 

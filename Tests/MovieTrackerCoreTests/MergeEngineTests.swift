@@ -115,13 +115,13 @@ struct MergeEngineTests {
         #expect(decodedConfig.autoSync == true)
     }
 
-    @Test func parseSyncPayloadAcceptsSchema5AndRejectsNewer() throws {
+    @Test func parseSyncPayloadAcceptsAPIKeysAndRejectsUnknownSchema() throws {
         let valid = #"{"schema":5,"records":[],"apiKeys":{"tmdb":{"value":"abc","updatedAt":42}}}"#
         let parsed = try parseSyncPayload(Data(valid.utf8))
         #expect(parsed.schema == 5)
         #expect(parsed.apiKeys?.tmdb == SyncedAPIKey(value: "abc", updatedAt: 42))
 
-        let tooNew = #"{"schema":6,"records":[]}"#
+        let tooNew = #"{"schema":7,"records":[]}"#
         #expect(throws: SyncError.self) {
             _ = try parseSyncPayload(Data(tooNew.utf8))
         }

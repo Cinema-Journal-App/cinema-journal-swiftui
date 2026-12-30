@@ -24,6 +24,7 @@ struct RecordFormView: View {
     @State private var priceText: String
     @State private var currency: String
     @State private var note: String
+    @State private var customFields: [FieldRow]
     @State private var duplicate: DuplicateCheck?
     @State private var lastAdded: AddedNotice?
     @State private var showVisionSettings = false
@@ -46,7 +47,18 @@ struct RecordFormView: View {
     @State private var beforeCompleting: (form: MovieRecord, scan: ScanState)?
     @FocusState private var focus: Field?
 
-    private enum Field: Hashable { case title, date, cinema, hall, seat, region, format, special, price, note }
+    private enum Field: Hashable {
+        case title, date, cinema, hall, seat, region, format, special, price, note
+        case customName(UUID), customValue(UUID)
+    }
+
+    // 键盘结束编辑时仍会回写，输入框直接绑定这一行，删除或连记后无需再访问数组下标。
+    @Observable fileprivate final class FieldRow: Identifiable {
+        let id = UUID()
+        var field: RecordCustomField
+
+        init(field: RecordCustomField) { self.field = field }
+    }
 
     /// 识别填进表单之后的情况
     private struct ScanState {
@@ -104,6 +116,7 @@ struct RecordFormView: View {
         _priceText = State(initialValue: Self.priceText(r?.price))
         _currency = State(initialValue: r?.currency ?? "CNY")
         _note = State(initialValue: r?.note ?? "")
+        _customFields = State(initialValue: (r?.customFields ?? []).map { FieldRow(field: $0) })
     }
 
     var body: some View {
@@ -130,8 +143,6 @@ struct RecordFormView: View {
                                 showImage: { showOriginal = true },
                                 openSettings: { showVisionSettings = true }
                             )
-                            // 记下一张时换一个新的识别区
-                            .id(lastAdded?.id)
                             if ticketImage != nil {
                                 Toggle(isOn: $saveTicketPhoto) {
                                     Label("留档票根原图", systemImage: "photo.badge.checkmark")
@@ -218,6 +229,8 @@ struct RecordFormView: View {
                     }
                     .listRowBackground(Palette.surface)
 
+                    customFieldsSection
+
                     if editing == nil {
                         Section {
                             Button {
@@ -232,6 +245,8 @@ struct RecordFormView: View {
                         .listRowBackground(Palette.surface)
                     }
                 }
+                // 连记时回到顶部，显示保存结果并重置识别区。
+                .id(lastAdded?.id)
                 // 为中文输入法候选栏留出一行，避免挡住正在核对的字段。
                 .safeAreaPadding(.bottom, focus == nil ? 0 : 44)
                 .scrollDismissesKeyboard(.interactively)
@@ -353,6 +368,66 @@ struct RecordFormView: View {
     }
 
     // MARK: - Rows
+
+    private var customFieldsSection: some View {
+        let used = Set(customFields.map { $0.field.name.trimmed })
+        let names = store.library.customFieldNames
+        let examples = ["同行人", "票类", "购票平台", "电影节"].filter { !names.contains($0) }
+        let options = (names + examples).filter { !used.contains($0) }
+        return Section {
+            ForEach(customFields) { row in
+                @Bindable var row = row
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        TextField("栏名", text: $row.field.name, prompt: Text("栏名，如同行人"))
+                            .font(.subheadline.weight(.semibold))
+                            .focused($focus, equals: .customName(row.id))
+                            .submitLabel(.next)
+                            .onSubmit { focus = .customValue(row.id) }
+                        Button(role: .destructive) {
+                            let id = row.id
+                            customFields.removeAll { $0.id == id }
+                        } label: {
+                            Image(systemName: "minus.circle").frame(width: 36, height: 36)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("删除自定义栏 \(row.field.name)")
+                    }
+                    TextField("内容", text: $row.field.value, axis: .vertical)
+                        .focused($focus, equals: .customValue(row.id))
+                        .lineLimit(1...5)
+                        .padding(.bottom, 6)
+                }
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Button {
+                    addCustomField("")
+                } label: {
+                    Label("添加自定义栏", systemImage: "plus.circle")
+                }
+                .buttonStyle(.borderless)
+                if !options.isEmpty {
+                    ChipRow(options: Array(options.prefix(8)), selected: nil, pick: addCustomField)
+                }
+            }
+        } header: {
+            Text("自定义栏")
+        } footer: {
+            Text("只记在这次观影里。分享票根时，可单独选择要显示的栏。")
+        }
+        .listRowBackground(Palette.surface)
+    }
+
+    private func addCustomField(_ name: String) {
+        if !name.isEmpty, let row = customFields.last(where: { $0.field.name.trimmed.isEmpty }) {
+            row.field.name = name
+            focus = .customValue(row.id)
+            return
+        }
+        let row = FieldRow(field: RecordCustomField(name: name, value: ""))
+        customFields.append(row)
+        focus = name.isEmpty ? .customName(row.id) : .customValue(row.id)
+    }
 
     private func label(_ text: String, _ field: Field? = nil) -> some View {
         Text(text)
@@ -672,6 +747,7 @@ struct RecordFormView: View {
         priceText = Self.priceText(r.price)
         currency = r.currency
         note = r.note ?? ""
+        customFields = (r.customFields ?? []).map { FieldRow(field: $0) }
     }
 
     /// 表单各栏的值，和 makeDraft 出来的一致，用来判断识别填的值有没有被改过
@@ -728,12 +804,19 @@ struct RecordFormView: View {
         r.price = price
         r.currency = currency
         r.note = note.trimmed.nilIfEmpty
+        r.customFields = customFields.isEmpty ? nil : customFields.map(\.field)
         r.special = special.trimmed.nilIfEmpty
         return r
     }
 
     private func submit(keepOpen: Bool) {
-        let draft = makeDraft()
+        var draft = makeDraft()
+        do {
+            draft.customFields = try RecordCustomField.cleaned(draft.customFields ?? [])
+        } catch {
+            saveFailure = error.localizedDescription
+            return
+        }
         if editing == nil, completing == nil, let existing = store.library.duplicate(title: draft.title, date: draft.date) {
             duplicate = DuplicateCheck(draft: draft, existing: existing, keepOpen: keepOpen)
             return
@@ -804,6 +887,7 @@ struct RecordFormView: View {
         priceText = ""
         currency = "CNY"
         note = ""
+        customFields = []
         focus = .title
     }
 

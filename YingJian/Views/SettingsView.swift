@@ -357,13 +357,17 @@ struct SettingsView: View {
     }
 
     private func startExportCSV() {
-        let data = RecordTransfer.exportCSV(store.records)
-        exportItem = ExportItem(
-            document: BackupFileDocument(data: data),
-            contentType: .commaSeparatedText,
-            filename: "观影数据库_\(todayStamp).csv"
-        )
-        showExporter = true
+        do {
+            let data = try RecordTransfer.exportCSV(store.records)
+            exportItem = ExportItem(
+                document: BackupFileDocument(data: data),
+                contentType: .commaSeparatedText,
+                filename: "观影数据库_\(todayStamp).csv"
+            )
+            showExporter = true
+        } catch {
+            transferNotice = .failure("导出失败：\(error.localizedDescription)")
+        }
     }
 
     private func keyImportNote(_ settings: AppBackupSettings?) -> String {

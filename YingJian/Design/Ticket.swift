@@ -137,6 +137,11 @@ struct TicketStub: View {
             if let note = record.note, !note.isEmpty {
                 field("备注", note)
             }
+            if let fields = record.customFields {
+                ForEach(fields.indices, id: \.self) { index in
+                    field(fields[index].name, fields[index].value)
+                }
+            }
         }
     }
 

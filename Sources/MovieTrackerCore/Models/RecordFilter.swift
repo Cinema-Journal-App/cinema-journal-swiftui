@@ -108,7 +108,7 @@ public struct RecordFilter: Equatable, Sendable {
                     r.title, r.cinema, r.region, r.hall, r.seat,
                     r.format, r.special ?? "", r.note ?? "", r.date,
                     posterTitle(r) ?? "",
-                ]
+                ] + (r.customFields ?? []).flatMap { [$0.name, $0.value] }
                 guard tokens.allSatisfy({ token in
                     fields.contains { $0.localizedStandardContains(token) }
                 }) else { return false }

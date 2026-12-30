@@ -1,6 +1,6 @@
 import Foundation
 
-public let schemaVersion = 5
+public let schemaVersion = 6
 
 // MARK: - Tombstone
 
@@ -97,17 +97,24 @@ public struct Snapshot: Codable, Sendable {
 
 public struct SyncPayload: Codable, Sendable {
     public var schema: Int
-    public var records: [MovieRecord]
+    public var records: [MovieRecord] {
+        didSet { schema = requiredSchema }
+    }
     public var tombstones: [Tombstone]
     public var posters: PosterEntries
     public var cinemaCorrections: CinemaCorrections {
-        didSet { schema = Self.requiredSchema(cinemaCorrections: cinemaCorrections, apiKeys: apiKeys) }
+        didSet { schema = requiredSchema }
     }
     public var apiKeys: SyncedAPIKeys? {
-        didSet { schema = Self.requiredSchema(cinemaCorrections: cinemaCorrections, apiKeys: apiKeys) }
+        didSet { schema = requiredSchema }
     }
 
-    public static func requiredSchema(cinemaCorrections: CinemaCorrections, apiKeys: SyncedAPIKeys?) -> Int {
+    private var requiredSchema: Int {
+        Self.requiredSchema(records: records, cinemaCorrections: cinemaCorrections, apiKeys: apiKeys)
+    }
+
+    public static func requiredSchema(records: [MovieRecord], cinemaCorrections: CinemaCorrections, apiKeys: SyncedAPIKeys?) -> Int {
+        if records.contains(where: { $0.customFields?.isEmpty == false }) { return 6 }
         if let apiKeys, !apiKeys.isEmpty { return 5 }
         if !cinemaCorrections.isEmpty { return 4 }
         return 3
@@ -127,7 +134,7 @@ public struct SyncPayload: Codable, Sendable {
         self.cinemaCorrections = cinemaCorrections
         let normalizedKeys = (apiKeys?.isEmpty == false) ? apiKeys : nil
         self.apiKeys = normalizedKeys
-        self.schema = max(schema, Self.requiredSchema(cinemaCorrections: cinemaCorrections, apiKeys: normalizedKeys))
+        self.schema = max(schema, Self.requiredSchema(records: records, cinemaCorrections: cinemaCorrections, apiKeys: normalizedKeys))
     }
 
     public static var empty: SyncPayload { .init() }

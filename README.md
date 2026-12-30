@@ -29,6 +29,7 @@
 ## 用影见记录一场电影
 
 - **收票**　拍照、选图、粘贴票根，或从系统分享菜单选择「影见识票」。本机识别后可以逐项核对，原图可留在设备上。
+- **自定义栏（0.2）**　在新增或编辑记录时，点「添加自定义栏」填写栏名和内容，也可以点常用栏名直接填写。同行人、票类等信息可在详情中查看，支持搜索。分享票根时默认隐藏，点「显示自定义栏」逐项选择。
 - **查找**　按片名、城市、影院和制式筛选，沿时间轴回到某个月。点「座城市」查看地图，为同名分店手动校正位置。
 - **整理影院**　点「家影院」查看跨城市排行。不同城市的同名影院分别统计，改名和合并只处理当前城市。要把记录移到另一座城市，请在影院详情中选择「设置城市」。
 - **制式与院线**　影厅与 2D、3D 标签分别显示。31 枚院线标志和 18 枚制式标志中，杜比和万达会按观影日期显示当时的版本。
@@ -67,7 +68,7 @@ swift test --no-parallel
 
 使用 JSON 或 CSV 迁移纯记录，使用 `yingjian-backup` 恢复海报匹配、影院校正、删除标记和偏好设置。**完整备份可能包含明文 TMDB 和 OMDb 密钥**，请妥善保管。云端识票密钥、同步凭据和本机票根原图不进入完整备份。
 
-WebDAV 同步使用加密快照，最高支持 schema 5。影片服务密钥同步默认关闭。关闭后网盘会保留既有密钥。要同步删除，请在开关开启时清空相应字段并完成同步。并发合并和条件写入详见[同步协议](docs/sync-protocol.md)。
+WebDAV 同步使用加密快照。含自定义栏的快照和完整备份使用 schema 6，多端使用时请先将所有设备升级至支持自定义栏的版本。无自定义栏时沿用 schema 3–5。影片服务密钥同步默认关闭。关闭后网盘会保留既有密钥。要同步删除，请在开关开启时清空相应字段并完成同步。并发合并和条件写入详见[同步协议](docs/sync-protocol.md)。
 
 [Web](https://github.com/Cinema-Journal-App/cinema-journal-web) 和本项目分别维护 TypeScript 与 Swift 实现。[Android](https://github.com/Cinema-Journal-App/cinema-journal-android) 与 [HarmonyOS NEXT](https://github.com/Cinema-Journal-App/cinema-journal-arkui) 使用 [Rust 共享核心](https://github.com/Cinema-Journal-App/cinema-journal-core)，通过[互通测试](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/interop.md)验证各端读写一致。
 

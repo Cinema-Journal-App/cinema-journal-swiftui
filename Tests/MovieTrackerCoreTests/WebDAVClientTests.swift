@@ -12,6 +12,29 @@ extension KeyCheckNetworkTests {
         try encryptText(String(decoding: JSONEncoder().encode(payload), as: UTF8.self), passphrase: nutstore.passphrase)
     }
 
+    @Test func customFieldEditUpgradesRemoteAndKeepsRemoteKeys() async throws {
+        var record = MovieRecord(title: "花样年华", date: "2026.12.22", updatedAt: 1)
+        let keys = SyncedAPIKeys(tmdb: .init(value: "remote", updatedAt: 1))
+        let remote = try encrypted(SyncPayload(records: [record], apiKeys: keys))
+        let session = StubProtocol.sessionWithHeaders { request, _ in
+            switch request.httpMethod {
+            case "MKCOL": return (405, "", [:])
+            case "GET": return (200, remote, ["ETag": "v1"])
+            case "PUT": return (204, "", [:])
+            default: return (400, "", [:])
+            }
+        }
+        record.customFields = [.init(name: "票类", value: "会员票")]
+        record.updatedAt = 2
+        _ = try await WebDAVClient(config: nutstore, session: session).sync(local: SyncPayload(records: [record]))
+        let body = try #require(StubProtocol.requests.first { $0.0.httpMethod == "PUT" }?.1)
+        let json = try decryptText(String(decoding: body, as: UTF8.self), passphrase: nutstore.passphrase)
+        let uploaded = try parseSyncPayload(Data(json.utf8))
+        #expect(uploaded.schema == 6)
+        #expect(uploaded.apiKeys == keys)
+        #expect(uploaded.records == [record])
+    }
+
     @Test func enablingKeySyncUsesNutstoreTagAndRetriesAfterConflict() async throws {
         let initial = try encrypted(.empty)
         let newer = try encrypted(SyncPayload(records: [MovieRecord(id: "other", title: "新场次", date: "2026.12.22")]))

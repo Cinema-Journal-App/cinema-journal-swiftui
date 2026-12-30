@@ -13,6 +13,34 @@ public struct CinemaID: Hashable, Sendable {
     public var key: String { CinemaCorrection.key(city: city, cinema: name) }
 }
 
+/// 按录入顺序保存，同名栏可以分别记录多位同行人等信息。
+public struct RecordCustomField: Codable, Equatable, Sendable {
+    public var name: String
+    public var value: String
+
+    public init(name: String, value: String) {
+        self.name = name
+        self.value = value
+    }
+
+    public struct Incomplete: LocalizedError {
+        public let row: Int
+        public var errorDescription: String? { "请补全第 \(row) 个自定义栏的栏名和内容，或删除这一栏" }
+    }
+
+    public static func cleaned(_ fields: [Self]) throws -> [Self]? {
+        var result: [Self] = []
+        for (index, field) in fields.enumerated() {
+            let name = field.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let value = field.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if name.isEmpty && value.isEmpty { continue }
+            guard !name.isEmpty && !value.isEmpty else { throw Incomplete(row: index + 1) }
+            result.append(Self(name: name, value: value))
+        }
+        return result.isEmpty ? nil : result
+    }
+}
+
 public struct MovieRecord: Codable, Identifiable, Equatable, Sendable {
     public var id: String
     public var title: String
@@ -26,6 +54,7 @@ public struct MovieRecord: Codable, Identifiable, Equatable, Sendable {
     /// 币种代码，缺省 CNY
     public var currency: String
     public var note: String?
+    public var customFields: [RecordCustomField]?
     public var special: String?
     public var region: String
     public var year: Int
@@ -45,6 +74,7 @@ public struct MovieRecord: Codable, Identifiable, Equatable, Sendable {
         price: Double? = nil,
         currency: String = "CNY",
         note: String? = nil,
+        customFields: [RecordCustomField]? = nil,
         special: String? = nil,
         region: String = "",
         year: Int? = nil,
@@ -60,6 +90,7 @@ public struct MovieRecord: Codable, Identifiable, Equatable, Sendable {
         self.price = price
         self.currency = currency
         self.note = note
+        self.customFields = customFields
         self.special = special
         self.region = region
         self.year = year ?? Self.deriveYear(from: date)

@@ -85,6 +85,7 @@ public func stampChanges(prev: Snapshot, next: [MovieRecord], now: Int64) -> Sna
 private func newer(_ a: MovieRecord, _ b: MovieRecord) -> MovieRecord {
     guard a.updatedAt == b.updatedAt else { return a.updatedAt > b.updatedAt ? a : b }
     let enc = JSONEncoder()
+    enc.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
     let da = (try? enc.encode(a)) ?? Data()
     let db = (try? enc.encode(b)) ?? Data()
     return da.lexicographicallyPrecedes(db) ? b : a

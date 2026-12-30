@@ -280,7 +280,7 @@ struct UnifiedTopBarOverlay<HomeMenus: View>: View {
         case .search:
             HStack(spacing: 0) {
                 SearchField(text: $navigation.filter.query,
-                            prompt: sizeClass == .compact ? "片名、影院、城市…" : "片名、影院、城市、制式、备注",
+                            prompt: sizeClass == .compact ? "片名、影院、城市…" : "片名、影院、城市、制式、备注、自定义栏",
                             active: $navigation.searchActive)
                     .accessibilityHint("也可以搜索制式和备注")
                 Divider().frame(height: 20)

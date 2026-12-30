@@ -78,7 +78,7 @@ public struct FullBackup: Codable, Equatable, Sendable {
         self.type = Self.formatType
         self.version = 1
         self.exportedAt = exportedAt
-        self.schema = payload.cinemaCorrections.isEmpty ? 3 : 4
+        self.schema = SyncPayload.requiredSchema(records: payload.records, cinemaCorrections: payload.cinemaCorrections, apiKeys: nil)
         self.cinemaCorrections = payload.cinemaCorrections
         self.records = payload.records
         self.tombstones = payload.tombstones
@@ -129,12 +129,15 @@ public struct MergeImportResult: Equatable, Sendable {
 
 public enum RecordTransferError: Error, LocalizedError, Equatable {
     case invalidFormat
+    case invalidCustomFields(String)
     case schemaTooNew(Int)
 
     public var errorDescription: String? {
         switch self {
         case .invalidFormat:
             return "文件格式不正确，请选择影见或网页版导出的 JSON / CSV 文件"
+        case .invalidCustomFields(let title):
+            return "《\(title)》的自定义栏格式不正确，请检查栏名和内容"
         case .schemaTooNew(let schema):
             return "文件版本较新（schema \(schema)），请先升级影见后再导入"
         }
@@ -165,8 +168,11 @@ public enum RecordTransfer {
         return try encoder.encode(backup)
     }
 
-    public static func exportCSV(_ records: [MovieRecord]) -> Data {
-        var lines = [csvHeader]
+    public static func exportCSV(_ records: [MovieRecord]) throws -> Data {
+        let includeFields = records.contains { $0.customFields?.isEmpty == false }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        var lines = [includeFields ? csvHeader + ",自定义栏" : csvHeader]
         lines.reserveCapacity(records.count + 1)
         for r in records {
             let priceText: String
@@ -178,7 +184,7 @@ public enum RecordTransfer {
                 priceText = ""
             }
             let cur = r.currency.trimmingCharacters(in: .whitespacesAndNewlines)
-            let row = [
+            var row = [
                 r.title,
                 r.date,
                 r.region,
@@ -191,6 +197,10 @@ public enum RecordTransfer {
                 r.note ?? "",
                 r.special ?? "",
             ]
+            if includeFields {
+                let json = try r.customFields.map { String(decoding: try encoder.encode($0), as: UTF8.self) }
+                row.append(json ?? "")
+            }
             lines.append(row.map(escapeCSV).joined(separator: ","))
         }
         let body = "\u{FEFF}" + lines.joined(separator: "\n")
@@ -263,7 +273,7 @@ public enum RecordTransfer {
         var dropped = 0
 
         for item in rawItems {
-            guard var record = sanitizeJSONRecord(item) else {
+            guard var record = try sanitizeJSONRecord(item) else {
                 dropped += 1
                 continue
             }
@@ -318,6 +328,7 @@ public enum RecordTransfer {
         let currencyIdx = index(of: ["币种", "currency"])
         let noteIdx = index(of: ["备注", "note"])
         let specialIdx = index(of: ["特效厅标注", "特效厅", "特效", "special"])
+        let customIdx = index(of: ["自定义栏", "customfields"])
 
         func cell(_ row: [String], _ idx: Int?) -> String {
             guard let idx, idx < row.count else { return "" }
@@ -339,6 +350,7 @@ public enum RecordTransfer {
             let rawCurrency = cell(row, currencyIdx).uppercased()
             let currency = supportedCurrencySet.contains(rawCurrency) ? rawCurrency : "CNY"
             let rawNote = cell(row, noteIdx)
+            let rawFields = cell(row, customIdx)
             let rawSpecial = cell(row, specialIdx)
             let price = numberValue(cell(row, priceIdx))
 
@@ -353,6 +365,7 @@ public enum RecordTransfer {
                 price: price,
                 currency: currency,
                 note: rawNote.isEmpty ? nil : rawNote,
+                customFields: rawFields.isEmpty ? nil : try parseCustomFields(Data(rawFields.utf8), title: title),
                 special: rawSpecial.isEmpty ? nil : rawSpecial,
                 region: cell(row, regionIdx),
                 year: MovieRecord.deriveYear(from: date),
@@ -450,7 +463,6 @@ public enum RecordTransfer {
             .map { Tombstone(id: $0.key, deletedAt: $0.value) }
 
         return SyncPayload(
-            schema: prev.schema,
             records: nextRecords,
             tombstones: nextTombstones,
             posters: prev.posters,
@@ -522,7 +534,7 @@ public enum RecordTransfer {
                     row = []
                     field = ""
                     current = (next == "\n") ? iterator.next() : next
-                case "\n":
+                case "\n", "\r\n":
                     row.append(field)
                     rows.append(row)
                     row = []
@@ -542,7 +554,16 @@ public enum RecordTransfer {
         return rows
     }
 
-    private static func sanitizeJSONRecord(_ raw: Any) -> MovieRecord? {
+    private static func parseCustomFields(_ data: Data, title: String) throws -> [RecordCustomField]? {
+        do {
+            let fields = try JSONDecoder().decode([RecordCustomField].self, from: data)
+            return try RecordCustomField.cleaned(fields)
+        } catch {
+            throw RecordTransferError.invalidCustomFields(title)
+        }
+    }
+
+    private static func sanitizeJSONRecord(_ raw: Any) throws -> MovieRecord? {
         guard let dict = raw as? [String: Any] else { return nil }
         let title = stringValue(dict["title"])
         guard !title.isEmpty else { return nil }
@@ -555,6 +576,11 @@ public enum RecordTransfer {
         let year = numberValue(dict["year"]).flatMap { $0.truncatingRemainder(dividingBy: 1) == 0 ? Int($0) : nil }
             ?? MovieRecord.deriveYear(from: date)
         let note = stringValue(dict["note"])
+        var customFields: [RecordCustomField]?
+        if let raw = dict["customFields"], !(raw is NSNull) {
+            guard let fields = raw as? [Any] else { throw RecordTransferError.invalidCustomFields(title) }
+            customFields = try parseCustomFields(JSONSerialization.data(withJSONObject: fields), title: title)
+        }
         let special = stringValue(dict["special"])
         let updated = numberValue(dict["updatedAt"]).flatMap { $0 >= 0 ? Int64($0) : nil } ?? 0
 
@@ -569,6 +595,7 @@ public enum RecordTransfer {
             price: numberValue(dict["price"]),
             currency: currency,
             note: note.isEmpty ? nil : note,
+            customFields: customFields,
             special: special.isEmpty ? nil : special,
             region: stringValue(dict["region"]),
             year: year,
