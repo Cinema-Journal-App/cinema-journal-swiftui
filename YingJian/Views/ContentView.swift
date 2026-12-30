@@ -287,12 +287,13 @@ struct ContentView: View {
                 }
             }
             .environment(store)
+            .environment(ticketTransition.refreshRate)
         }
         .fullScreenCover(item: $screening) { screening in
             ScreeningView(screening: screening)
                 .environment(store)
+                .environment(ticketTransition.refreshRate)
         }
-        .environment(ticketTransition.refreshRate)
         .onOpenURL { url in
             if url.scheme == "yingjian" {
                 drainSharedTickets()
