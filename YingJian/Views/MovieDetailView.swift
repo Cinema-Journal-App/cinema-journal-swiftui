@@ -126,6 +126,7 @@ struct MovieDetailPager: View {
             .modifier(KeepsPageAligned(current: current, proxy: proxy, overlayController: overlayController))
         }
         .hidesTopScrollEdgeEffect()
+        .detailBarFade(topInset: isOverlay && !hasTrailingRail ? overlaySafeInsets.top : nil)
         // 相邻那页不从两侧安全区（Duo 右边的状态栏一列、横屏时的刘海两侧）露出来
         .clipShape(HorizontalClip())
         // 用同步 overlay 叠放导航控件：iOS 26+ 标准机改由顶层 UnifiedTopBarOverlay 无缝形变接管，
@@ -576,6 +577,23 @@ private struct DetailInfoMotion: ViewModifier {
 }
 
 private extension View {
+    /// 只让滚入悬浮顶栏的页面内容渐隐，保留海报背景和顶栏按钮。
+    @ViewBuilder
+    func detailBarFade(topInset: CGFloat?) -> some View {
+        if let topInset {
+            mask {
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: topInset)
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: TicketTransitionController.overlayTopBarHeight)
+                    Color.black
+                }
+            }
+        } else {
+            self
+        }
+    }
+
     /// 关掉顶部的滚动边缘效果（iOS 26 起）。导航栏只给翻页的横向 ScrollView 加这层效果，
     /// 而每一页都从屏幕最上面排起，它就一直当作有内容压在导航栏底下，在顶上常驻一条磨砂叠层
     @ViewBuilder
