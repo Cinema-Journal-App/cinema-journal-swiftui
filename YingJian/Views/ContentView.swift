@@ -68,7 +68,7 @@ extension EnvironmentValues {
 }
 
 /// 首页弹出的表单
-private enum HomeSheet: Identifiable {
+enum HomeSheet: Identifiable {
     case add
     case addPhoto
     case addScan
@@ -233,6 +233,7 @@ struct ContentView: View {
         .animation(.snappy(duration: 0.24), value: showFAB)
         .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { safeAreaInsets = $0 }
         .environment(navigation)
+        .focusedSceneValue(\.homeSheet, sheet == nil && screening == nil ? $sheet : nil)
         .environment(\.usesUnifiedTopBar, usesUnifiedTopBar)
         .overlay(alignment: .bottom) {
             if let pending = store.pendingUndo, !ticketTransition.blocksHomeInteraction {
@@ -347,13 +348,15 @@ struct ContentView: View {
     private var moreMenuItems: some View {
         if !store.records.isEmpty {
             Section("视图") {
-                Picker("布局", selection: $layout) {
+                Picker("视图", selection: $layout) {
                     ForEach(HomeLayout.allCases) { item in
                         Label(item.label, systemImage: item.icon).tag(item)
                     }
                 }
+                .pickerStyle(.inline)
+                .labelsHidden()
             }
-            Section("放映") {
+            Section {
                 Button("放映全部", systemImage: "play.rectangle") {
                     screening = Screening(title: "全部", records: store.library.records)
                 }
@@ -368,7 +371,7 @@ struct ContentView: View {
             }
         }
         Section {
-            Button("设置", systemImage: "gearshape") {
+            Button("设置…", systemImage: "gearshape") {
                 sheet = .settings
             }
         }

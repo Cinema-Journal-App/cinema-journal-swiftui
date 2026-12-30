@@ -1,6 +1,22 @@
 import SwiftUI
 import MovieTrackerCore
 
+extension FocusedValues {
+    @Entry var homeSheet: Binding<HomeSheet?>?
+}
+
+private struct JournalSettingsCommands: Commands {
+    @FocusedValue(\.homeSheet) private var homeSheet
+
+    var body: some Commands {
+        CommandGroup(replacing: .appSettings) {
+            Button("设置…") { homeSheet?.wrappedValue = .settings }
+                .keyboardShortcut(",", modifiers: .command)
+                .disabled(homeSheet == nil)
+        }
+    }
+}
+
 @main
 struct YingJianApp: App {
     @State private var library = Result { try MovieStore() }
@@ -22,6 +38,11 @@ struct YingJianApp: App {
                 } actions: {
                     Button("重新读取") { library = Result { try MovieStore() } }
                 }
+            }
+        }
+        .commands {
+            if ProcessInfo.processInfo.isiOSAppOnMac {
+                JournalSettingsCommands()
             }
         }
     }
