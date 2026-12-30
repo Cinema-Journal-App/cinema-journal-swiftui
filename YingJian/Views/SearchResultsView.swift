@@ -48,6 +48,9 @@ struct SearchView: View {
             }
         }
         .modifier(MainSearchDrawer(text: $filter.query, prompt: "片名、影院、城市、制式、备注", active: $searchActive))
+        .onChange(of: availableCinemas, initial: true) { _, cinemas in
+            if let selected = filter.cinema, !cinemas.contains(selected) { filter.cinema = nil }
+        }
         .onAppear {
             guard !didAutoFocus, !filter.isActive else { return }
             didAutoFocus = true

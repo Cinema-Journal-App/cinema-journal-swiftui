@@ -53,15 +53,29 @@ public struct KnownNames: Sendable {
 public struct TicketAliases: Codable, Equatable, Sendable {
     public var titles: [String: String] = [:]
     public var cinemas: [String: String] = [:]
-    /// 键是「影院|认出的影厅」
+    /// 键是分店标识和票面影厅名。
     public var halls: [String: String] = [:]
 
     public init() {}
 
     func title(for recognized: String) -> String? { titles[comparableName(recognized)] }
-    func cinema(for recognized: String) -> String? { cinemas[comparableName(recognized)] }
-    func hall(for recognized: String, at cinema: String) -> String? {
-        halls[KnownNames.hallKey(cinema, comparableName(recognized))]
+    func cinema(for recognized: String, city: String, known: KnownNames) -> String? {
+        let key = comparableName(recognized)
+        if city.isEmpty {
+            guard !known.cinemas.contains(recognized) || known.regionByCinema[recognized] != nil else { return nil }
+            return cinemas[key]
+        }
+        if let local = cinemas[CinemaID(city: city, name: key).key] { return local }
+        guard let previous = cinemas[key], known.regionByCinema[previous] == city else { return nil }
+        return previous
+    }
+
+    func hall(for recognized: String, at cinema: CinemaID, known: KnownNames) -> String? {
+        let hall = comparableName(recognized)
+        if let alias = halls[KnownNames.hallKey(cinema.key, hall)] { return alias }
+        // 旧别名没有城市，同名异地时不能判断它属于哪家分店。
+        guard known.regionByCinema[cinema.name] == cinema.city || !known.cinemas.contains(cinema.name) else { return nil }
+        return halls[KnownNames.hallKey(cinema.name, hall)]
     }
 
     /// 保存时对照：认出的写法被改成了别的，记下来；改回认出的样子就删掉。返回有没有变
@@ -72,9 +86,11 @@ public struct TicketAliases: Codable, Equatable, Sendable {
         let a = nameSkeleton(recognized.title), b = nameSkeleton(saved.title)
         let misread = a.contains(b) || b.contains(a) || bigramSimilarity(a, b) >= 0.5
         Self.remember(&titles, recognized.title, misread ? saved.title : "")
-        Self.remember(&cinemas, recognized.cinema, saved.cinema)
+        if recognized.city.isEmpty || recognized.city == saved.region {
+            Self.remember(&cinemas, recognized.cinema, saved.cinema, city: recognized.city)
+        }
         if !saved.cinema.isEmpty, !recognized.hall.isEmpty {
-            let key = KnownNames.hallKey(saved.cinema, comparableName(recognized.hall))
+            let key = KnownNames.hallKey(saved.cinemaID.key, comparableName(recognized.hall))
             if saved.hall.isEmpty || comparableName(saved.hall) == comparableName(recognized.hall) {
                 halls[key] = nil
             } else {
@@ -84,10 +100,11 @@ public struct TicketAliases: Codable, Equatable, Sendable {
         return self != before
     }
 
-    private static func remember(_ table: inout [String: String], _ recognized: String, _ saved: String) {
-        let key = comparableName(recognized)
-        guard !key.isEmpty else { return }
-        if saved.isEmpty || comparableName(saved) == key {
+    private static func remember(_ table: inout [String: String], _ recognized: String, _ saved: String, city: String = "") {
+        let name = comparableName(recognized)
+        guard !name.isEmpty else { return }
+        let key = city.isEmpty ? name : CinemaID(city: city, name: name).key
+        if saved.isEmpty || comparableName(saved) == name {
             table[key] = nil
         } else {
             table[key] = saved
@@ -135,7 +152,7 @@ public func groundTicket(_ scanned: TicketDraft, known: KnownNames, aliases: Tic
     }
 
     if !d.cinema.isEmpty {
-        if let alias = aliases.cinema(for: d.cinema) {
+        if let alias = aliases.cinema(for: d.cinema, city: d.city, known: known) {
             if comparableName(alias) != comparableName(d.cinema) { result.cinemaNote = .remembered(original: d.cinema) }
             d.cinema = alias
             d.uncertain.remove(.cinema)
@@ -158,7 +175,7 @@ public func groundTicket(_ scanned: TicketDraft, known: KnownNames, aliases: Tic
     result.region = d.city.isEmpty ? known.regionByCinema[d.cinema] ?? "" : d.city
     let cinema = CinemaID(city: result.region, name: d.cinema)
     if !d.hall.isEmpty, !d.cinema.isEmpty {
-        if let alias = aliases.hall(for: d.hall, at: d.cinema) {
+        if let alias = aliases.hall(for: d.hall, at: cinema, known: known) {
             d.hall = alias
         } else if let hit = matchHall(d.hall, among: known.hallsByCinema[cinema] ?? []) {
             d.hall = hit

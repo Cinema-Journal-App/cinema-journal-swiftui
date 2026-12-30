@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import MovieTrackerCore
 
@@ -79,6 +80,49 @@ private func draft(title: String = "", cinema: String = "", hall: String = "", c
     #expect(g.draft.cinema == "博纳影城（滨江店）")
     #expect(g.cinemaNote == nil)
     #expect(g.region == "杭州")
+}
+
+@Test func hallCorrectionsBelongToOneCity() throws {
+    let rows = [
+        MovieRecord(title: "甲", date: "2026.01.01", cinema: "时代影院", hall: "北厅", special: "IMAX", region: "北京"),
+        MovieRecord(title: "乙", date: "2026.01.02", cinema: "时代影院", hall: "南厅", special: "杜比影院", region: "上海"),
+    ]
+    let both = KnownNames(records: rows)
+    var aliases = TicketAliases()
+    aliases.halls["时代影院|错字"] = "北厅"
+    aliases.cinemas["城东"] = "时代影院"
+    let scan = draft(cinema: "时代影院", hall: "错字", city: "上海")
+    #expect(groundTicket(scan, known: both, aliases: aliases).draft.hall == "错字")
+    #expect(groundTicket(draft(cinema: "城东", city: "上海"), known: KnownNames(records: [rows[0]]), aliases: aliases).draft.cinema == "城东")
+    let north = draft(cinema: "时代影院", hall: "错字", city: "北京")
+    #expect(groundTicket(north, known: KnownNames(records: [rows[0]]), aliases: aliases).draft.hall == "北厅")
+    for row in rows { aliases.learn(recognized: draft(cinema: row.cinema, hall: "模糊"), saved: row) }
+    let restored = try JSONDecoder().decode(TicketAliases.self, from: JSONEncoder().encode(aliases))
+    for row in rows {
+        let read = groundTicket(draft(cinema: row.cinema, hall: "模糊", city: row.region), known: both, aliases: restored)
+        #expect(read.draft.hall == row.hall)
+        #expect(read.draft.special == row.special)
+    }
+    let noCity = groundTicket(draft(cinema: "时代影院", hall: "模糊"), known: both, aliases: restored)
+    #expect(noCity.draft.hall == "模糊")
+    #expect(noCity.draft.special == nil)
+}
+
+@Test func cinemaCorrectionsUseTheCityPrintedOnTheTicket() {
+    let rows = [
+        MovieRecord(title: "甲", date: "2026.01.01", cinema: "北城影城", region: "北京"),
+        MovieRecord(title: "乙", date: "2026.01.02", cinema: "南城影城", region: "上海"),
+    ]
+    let known = KnownNames(records: rows)
+    var aliases = TicketAliases()
+    for row in rows {
+        aliases.learn(recognized: draft(cinema: "城市剧院", city: row.region), saved: row)
+    }
+    for row in rows {
+        let scan = draft(cinema: "城市剧院", city: row.region)
+        #expect(groundTicket(scan, known: known, aliases: aliases).draft.cinema == row.cinema)
+    }
+    #expect(groundTicket(draft(cinema: "城市剧院"), known: known, aliases: aliases).draft.cinema == "城市剧院")
 }
 
 @Test func groundingOnlySuggestsAShortBranchMatch() {

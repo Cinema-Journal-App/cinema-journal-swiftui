@@ -620,7 +620,7 @@ struct RecordFormView: View {
         var doubtful = Set(d.uncertain.compactMap(Self.field(for:)))
         if case .suggestion = grounded.cinemaNote { doubtful.insert(.cinema) }
 
-        let match = store.library.recordToComplete(title: record.title, date: record.date)
+        let match = store.library.recordToComplete(title: record.title, date: record.date, region: grounded.region)
         var completable: Set<TicketField> = []
         if var copy = match {
             completable = d.apply(to: &copy, region: grounded.region, fillingGaps: true)

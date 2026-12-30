@@ -147,13 +147,15 @@ struct Library {
         }
     }
     /// 认出的票可能是这条：同片名同一天（记过了，可能缺几栏），或者那条只记了月份、和票同一个月（先记下的待看）
-    func recordToComplete(title: String, date: String) -> MovieRecord? {
+    func recordToComplete(title: String, date: String, region: String) -> MovieRecord? {
         guard !title.isEmpty, date.count == 10 else { return nil }
-        if let same = duplicate(title: title, date: date) { return same }
-        let month = String(date.prefix(7))
-        return records.first {
-            $0.title.trimmingCharacters(in: .whitespacesAndNewlines) == title && $0.date.hasSuffix("?") && $0.date.hasPrefix(month)
+        let matches = records.lazy.filter {
+            $0.title.trimmingCharacters(in: .whitespacesAndNewlines) == title &&
+                (region.isEmpty || $0.region.isEmpty || $0.region == "未知" || $0.region == region)
         }
+        if let same = matches.first(where: { normalizeDate($0.date) == date }) { return same }
+        let month = String(date.prefix(7))
+        return matches.first { $0.date.hasSuffix("?") && $0.date.hasPrefix(month) }
     }
 
     func ordinal(of id: String) -> Int? { ordinals[id] }
