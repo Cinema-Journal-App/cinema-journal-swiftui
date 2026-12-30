@@ -1,7 +1,7 @@
 import SwiftUI
 import MovieTrackerCore
 
-/// 影院总览：按城市分组，可按城市、院线筛选，搜索
+/// 城市和院线只限定范围，所有符合条件的影院共用一个排序。
 struct CinemaOverviewView: View {
     @Binding var sort: Sort
     @Environment(MovieStore.self) private var store
@@ -21,10 +21,13 @@ struct CinemaOverviewView: View {
     }
 
     private var wide: Bool { sizeClass == .regular }
+    private var allCitiesAndChains: Bool { region == nil && chain == nil }
 
     var body: some View {
         let all = store.library.cinemaSummaries()
         let shown = filtered(all)
+        let cinemas = shown.filter { !$0.isUnknown }
+        let missing = shown.filter(\.isUnknown)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if #available(iOS 26.0, *), usesUnifiedTopBar {
@@ -32,7 +35,7 @@ struct CinemaOverviewView: View {
                         .padding(.horizontal, 20)
                         .padding(.bottom, 12)
                 }
-                OverviewHeader(cinemas: all)
+                OverviewHeader(cinemas: all, showFavourite: allCitiesAndChains && query.isEmpty)
                     .padding(.horizontal, 20)
                     .padding(.top, 4)
                 CinemaMergeEntryCard(
@@ -46,21 +49,13 @@ struct CinemaOverviewView: View {
                 if shown.isEmpty {
                     ContentUnavailableView.search(text: query)
                         .padding(.top, 40)
-                } else if region == nil, query.isEmpty, sort == .visits {
-                    ForEach(cityGroups(shown), id: \.region) { group in
-                        CityHeader(region: group.region, cinemas: group.cinemas)
-                            .padding(.horizontal, 20)
-                            .padding(.top, 30)
-                            .padding(.bottom, 12)
-                        list(group.cinemas)
-                    }
                 } else {
-                    Text("\(shown.count) 家影院")
-                        .eyebrow()
-                        .padding(.horizontal, 20)
-                        .padding(.top, 26)
-                        .padding(.bottom, 12)
-                    list(shown)
+                    if !cinemas.isEmpty {
+                        list(cinemas, title: "\(cinemas.count) 家影院")
+                    }
+                    if !missing.isEmpty {
+                        list(missing, title: "没填影院")
+                    }
                 }
             }
             .padding(.bottom, 40)
@@ -119,7 +114,7 @@ struct CinemaOverviewView: View {
             region = value
             // 换了城市，原来选的院线在新城市可能没有
             if let chain, !store.library.cinemaSummaries().contains(where: {
-                (value == nil || $0.region == value) && $0.chain == chain
+                !$0.isUnknown && (value == nil || $0.region == value) && $0.chain == chain
             }) {
                 self.chain = nil
             }
@@ -129,7 +124,8 @@ struct CinemaOverviewView: View {
     private func filtered(_ all: [CinemaSummary]) -> [CinemaSummary] {
         let q = comparableName(query)
         let list = all.filter { c in
-            (region == nil || c.region == region)
+            (allCitiesAndChains || !c.isUnknown)
+                && (region == nil || c.region == region)
                 && (chain == nil || c.chain == chain)
                 && (q.isEmpty || comparableName(c.name).contains(q) || comparableName(c.region).contains(q))
         }
@@ -149,7 +145,10 @@ struct CinemaOverviewView: View {
             visits[c.region, default: 0] += c.visits
         }
         return cinemas.keys
-            .sorted { ($0.isEmpty ? 0 : 1, visits[$0]!) > ($1.isEmpty ? 0 : 1, visits[$1]!) }
+            .sorted {
+                if $0.isEmpty != $1.isEmpty { return !$0.isEmpty }
+                return visits[$0]! == visits[$1]! ? $0 < $1 : visits[$0]! > visits[$1]!
+            }
             .map { ($0, cinemas[$0]!) }
     }
 
@@ -166,20 +165,13 @@ struct CinemaOverviewView: View {
             .map { ($0, cinemas[$0]!) }
     }
 
-    private func cityGroups(_ list: [CinemaSummary]) -> [(region: String, cinemas: [CinemaSummary])] {
-        var groups: [String: [CinemaSummary]] = [:]
-        for c in list { groups[c.isUnknown ? "\u{1F}" : c.region, default: []].append(c) }
-        func total(_ key: String) -> Int { groups[key]!.reduce(0) { $0 + $1.visits } }
-        // 没填城市、没填影院的放最后
-        return groups.keys
-            .sorted { (rank($0), total($0)) > (rank($1), total($1)) }
-            .map { ($0, groups[$0]!) }
-    }
-
-    private func rank(_ key: String) -> Int { key == "\u{1F}" ? 0 : key.isEmpty ? 1 : 2 }
-
     @ViewBuilder
-    private func list(_ cinemas: [CinemaSummary]) -> some View {
+    private func list(_ cinemas: [CinemaSummary], title: String) -> some View {
+        Text(title)
+            .eyebrow()
+            .padding(.horizontal, 20)
+            .padding(.top, 26)
+            .padding(.bottom, 12)
         if wide {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 340), spacing: 14, alignment: .top)], spacing: 14) {
                 ForEach(cinemas) { c in
@@ -189,7 +181,7 @@ struct CinemaOverviewView: View {
             }
             .padding(.horizontal, 20)
         } else {
-            VStack(spacing: 0) {
+            LazyVStack(spacing: 0) {
                 ForEach(Array(cinemas.enumerated()), id: \.element.id) { i, c in
                     NavigationLink(value: MainRoute.cinema(c.name)) {
                         CinemaRow(cinema: c)
@@ -212,6 +204,7 @@ struct CinemaOverviewView: View {
 
 private struct OverviewHeader: View {
     let cinemas: [CinemaSummary]
+    let showFavourite: Bool
 
     var body: some View {
         let known = cinemas.filter { !$0.isUnknown }
@@ -223,7 +216,7 @@ private struct OverviewHeader: View {
                 number(cities, "座城市")
                 number(chains, "个院线")
             }
-            if let top = known.first {
+            if showFavourite, let top = known.first {
                 NavigationLink(value: MainRoute.cinema(top.name)) {
                     HStack(spacing: 14) {
                         ChainBadge(chain: top.chain, size: 46, date: top.lastDate)
@@ -339,27 +332,6 @@ private struct CinemaMergeEntryCard: View {
     }
 }
 
-private struct CityHeader: View {
-    let region: String
-    let cinemas: [CinemaSummary]
-
-    var body: some View {
-        HStack(alignment: .lastTextBaseline) {
-            Text(title)
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(Palette.ink)
-            Spacer()
-            Text("\(cinemas.count) 家 · \(cinemas.reduce(0) { $0 + $1.visits }) 场")
-                .font(Typeface.mono(12))
-                .foregroundStyle(Palette.muted)
-        }
-    }
-
-    private var title: String {
-        region == "\u{1F}" ? "没填影院" : region.isEmpty ? "没填城市" : region
-    }
-}
-
 /// 一家影院一行：院线徽标、名字、城市和最近一次，右边是场次
 struct CinemaRow: View {
     let cinema: CinemaSummary
@@ -393,9 +365,8 @@ struct CinemaRow: View {
 
     /// 院线已经在徽标上了，这里写城市和最近一次
     private var subtitle: String {
-        [cinema.region, "最近 \(cinema.lastDate.replacingOccurrences(of: "?", with: "？"))"]
-            .filter { !$0.isEmpty }
-            .joined(separator: " · ")
+        let city = cinema.region.isEmpty ? "未填城市" : cinema.region
+        return "\(city) · 最近 \(cinema.lastDate.replacingOccurrences(of: "?", with: "？"))"
     }
 }
 

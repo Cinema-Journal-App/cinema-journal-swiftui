@@ -180,8 +180,7 @@ struct Library {
 
     /// 每家影院的概况，去得多的在前
     func cinemaSummaries() -> [CinemaSummary] {
-        var groups: [String: [MovieRecord]] = [:]
-        for r in records where !r.cinema.isEmpty { groups[r.cinema, default: []].append(r) }
+        let groups = Dictionary(grouping: records, by: \.cinema)
         return groups.map { name, rs in
             // records 是新 → 旧
             CinemaSummary(
@@ -195,7 +194,11 @@ struct Library {
                 formats: rankedValues(rs.map(\.category).filter { $0 != "其他" })
             )
         }
-        .sorted { $0.visits != $1.visits ? $0.visits > $1.visits : $0.lastDate > $1.lastDate }
+        .sorted {
+            if $0.visits != $1.visits { return $0.visits > $1.visits }
+            if $0.lastDate != $1.lastDate { return $0.lastDate > $1.lastDate }
+            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
     }
 
     /// 首页主卡：最近的一场待看；没有待看就是最近看过的一场
