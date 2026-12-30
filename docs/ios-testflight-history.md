@@ -3,6 +3,7 @@
 ## 0.1（Build 30）
 
 - 2026-12-31 已上传 TestFlight。
+- [Build 29 至 Build 30 的 App Store 更新说明](ios-0.1-30-appstore-zh-Hans.txt)。
 - [修复在 Mac 上运行 iOS 版时打开设置会崩溃的问题](https://github.com/Cinema-Journal-App/cinema-journal-swiftui/commit/1f1abea)。
 
 ## 0.1（Build 29）
