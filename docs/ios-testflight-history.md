@@ -1,5 +1,16 @@
 # 影见 iOS · TestFlight 发版记录
 
+## 0.1（Build 29）
+
+- 2026-12-30 TestFlight 测试版。
+- [Build 28 至 Build 29 的更新记录](ios-0.1-29-testflight-zh-Hans.txt)涵盖影院跨城市排序、同名分店的统计与整理、导入判重和识票纠错。
+- 对应代码为 [1bc6953](https://github.com/Cinema-Journal-App/cinema-journal-swiftui/commit/1bc6953)。
+
+## 0.1（Build 28）
+
+- 2026-12-30 已上传 TestFlight。
+- [修复跨年预售票的年份识别](https://github.com/Cinema-Journal-App/cinema-journal-swiftui/commit/10980321d4c821a95747aab0779be08ce54655ac)。年底扫到只写「1 月 1 日」的票时，会填入次年并提示核对。票面写明年份时沿用原值。
+
 ## 0.1（Build 27）
 
 - 2026-12-27 已提交 TestFlight。
