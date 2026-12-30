@@ -58,7 +58,7 @@ private struct ExtractedTicketFields {
     @Guide(description: "电影片名，不含广告语、影院名或场次信息；看不出留空字符串")
     var title: String
 
-    @Guide(description: "放映日期，严格使用 YYYY.MM.DD 格式（如 2026.03.15），不要填购票下单日期；看不出留空字符串")
+    @Guide(description: "放映日期，印有年份填 YYYY.MM.DD，只有月日填 MM.DD，看不出留空字符串")
     var date: String
 
     @Guide(description: "影片放映制式，优先从 2D、3D、IMAX 2D、IMAX 3D、杜比视界 2D、杜比视界 3D、CINITY 2D、CINITY 3D 中选；默认 2D")
@@ -108,7 +108,7 @@ private extension OnDeviceTicketLLM {
             instructions: """
             你是电影票信息提取助手。根据手机 OCR 识别出的电影票/取票页面文字，提取结构化观影记录字段。
             规则：
-            - date 必须是放映日期（不是购票/下单日期），格式 YYYY.MM.DD；只有月日时结合今天（\(todayText)）推断年份。
+            - date 只抄放映日期。票面只有月日时填 MM.DD，不要补年份，也不要用下单或支付日期（今天是 \(todayText)）。
             - 票面写「杜比影院」时 format 填「杜比视界 2D」或「杜比视界 3D」。
             - 看不出或没有的字段一律留空字符串，不要编造。
             """
@@ -124,7 +124,7 @@ private extension OnDeviceTicketLLM {
             let out = response.content
             var draft = TicketDraft()
             draft.title = out.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            draft.date = normalizeDate(out.date.trimmingCharacters(in: .whitespacesAndNewlines))
+            draft.setRecognizedDate(out.date, today: today)
             let fmt = out.format.trimmingCharacters(in: .whitespacesAndNewlines)
             draft.format = fmt.isEmpty ? "2D" : fmt
             draft.cinema = out.cinema.trimmingCharacters(in: .whitespacesAndNewlines)

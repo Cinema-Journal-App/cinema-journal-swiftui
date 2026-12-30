@@ -61,6 +61,20 @@ private let fakeTicket: [(String, CGFloat)] = [
     #expect(draft.note == "国语")
 }
 
+@Test func ocrReadsANewYearTicketBoughtInDecember() throws {
+    let ticket = renderTicket([
+        ("星海归途", 64),
+        ("放映日期 1月1日 周五 19:30", 36),
+        ("示例影城（测试广场店）", 30),
+        ("下单时间 2026-12-30 11:00", 30),
+    ])
+    let lines = try TicketOCR.recognizeNow(ticket)
+    let today = try #require(Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 12, day: 30)))
+    let draft = TicketText.parse(TicketOCR.fullText(lines), lines: lines, today: today)
+    #expect(draft.date == "2027.01.01")
+    #expect(draft.uncertain.contains(.date))
+}
+
 @Test func ocrReadsTiltedTicketInRowOrder() throws {
     let image = CIImage(cgImage: renderTicket(fakeTicket)).transformed(by: CGAffineTransform(rotationAngle: .pi / 10))
     let tilted = try #require(CIContext().createCGImage(image, from: image.extent))

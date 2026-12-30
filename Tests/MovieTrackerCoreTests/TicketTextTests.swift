@@ -140,6 +140,19 @@ private func day(_ year: Int, _ month: Int, _ day: Int) -> Date {
     #expect(TicketText.parse("2月30日 某影城", lines: [], today: today).date == "")
 }
 
+@Test func ocrNewYearPresale() {
+    let today = day(2026, 12, 30)
+    let ticket = TicketText.parse("下单时间 2026-12-30\n放映日期 1月1日 周五 19:30", lines: [], today: today)
+    #expect(ticket.date == "2027.01.01")
+    #expect(ticket.uncertain.contains(.date))
+    #expect(TicketText.parse("放映日期 2026年1月1日", lines: [], today: today).date == "2026.01.01")
+    #expect(TicketText.parse("3月2日", lines: [], today: today).date == "2027.03.02")
+    #expect(TicketText.parse("3月3日", lines: [], today: today).date == "2026.03.03")
+    #expect(TicketText.parse("2月29日", lines: [], today: day(2027, 12, 30)).date == "2028.02.29")
+    #expect(TicketText.parse("2月29日", lines: [], today: day(2024, 12, 30)).date == "2024.02.29")
+    #expect(TicketText.parse("2月29日", lines: [], today: today).date.isEmpty)
+}
+
 @Test func ocrPrefersScreeningDateOverOrderDate() {
     let text = "下单时间 2026-12-01 10:02 沙丘3 2026年12月20日 周日 19:30 万达影城"
     #expect(TicketText.parse(text, lines: []).date == "2026.12.20")

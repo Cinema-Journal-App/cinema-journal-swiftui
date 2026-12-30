@@ -99,6 +99,18 @@ import Testing
     #expect(prompt.contains("CNY、HKD"))
     #expect(prompt.contains("杜比视界·全景声厅"))
     #expect(prompt.contains("今天是 2026 年 12 月 17 日"))
+    #expect(prompt.contains("只有月日时填 MM.DD"))
+}
+
+@Test func ticketDraftInfersOnlyMissingYears() throws {
+    let today = try #require(Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 12, day: 30)))
+    let inferred = try TicketReader.parseDraft(#"{"date":"01.01","uncertain":["seat"]}"#, today: today)
+    #expect(inferred.date == "2027.01.01")
+    #expect(inferred.uncertain == [.date, .seat])
+    let printed = try TicketReader.parseDraft(#"{"date":"2026.01.01"}"#, today: today)
+    #expect(printed.date == "2026.01.01")
+    #expect(printed.uncertain.isEmpty)
+    #expect(try TicketReader.parseDraft(#"{"date":"02.29"}"#, today: today).date.isEmpty)
 }
 
 @Test func modelListParses() throws {

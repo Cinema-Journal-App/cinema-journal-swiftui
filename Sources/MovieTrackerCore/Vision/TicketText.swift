@@ -230,16 +230,19 @@ public enum TicketText {
         return timed ?? first
     }
 
-    /// 只有月日时推年份：今年这天在两个月以内的未来（买了还没看）或已经过去，就是今年；再远就是去年的票
+    /// 预售可跨年。以今天往后 62 天为上限，取不晚于上限的最近一次月日。
     static func inferYear(month: Int, day: Int, today: Date) -> String? {
-        guard (1...12).contains(month), (1...31).contains(day) else { return nil }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
-        let year = calendar.component(.year, from: today)
-        guard let candidate = calendar.date(from: DateComponents(year: year, month: month, day: day)),
-              calendar.component(.day, from: candidate) == day else { return nil }
-        let ahead = calendar.dateComponents([.day], from: calendar.startOfDay(for: today), to: candidate).day ?? 0
-        return normalizeDate("\(ahead > 62 ? year - 1 : year).\(month).\(day)")
+        guard let cutoff = calendar.date(byAdding: .day, value: 62, to: today) else { return nil }
+        let lastYear = calendar.component(.year, from: cutoff)
+        for year in [lastYear, lastYear - 1] {
+            let parts = DateComponents(year: year, month: month, day: day)
+            if parts.isValidDate(in: calendar), let date = calendar.date(from: parts), date <= cutoff {
+                return normalizeDate("\(year).\(month).\(day)")
+            }
+        }
+        return nil
     }
 
     // MARK: - 制式

@@ -164,6 +164,18 @@ public struct TicketDraft: Equatable, Sendable {
     /// 认出了能用的东西（片名、日期、影院有一样）
     public var hasContent: Bool { !title.isEmpty || !date.isEmpty || !cinema.isEmpty }
 
+    /// 模型只抄票面日期，缺年份时和本机识票共用预售规则。
+    public mutating func setRecognizedDate(_ text: String, today: Date) {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = value.split(separator: ".", omittingEmptySubsequences: false)
+        if parts.count == 2, let month = Int(parts[0]), let day = Int(parts[1]) {
+            date = TicketText.inferYear(month: month, day: day, today: today) ?? ""
+            if !date.isEmpty { uncertain.insert(.date) }
+        } else {
+            date = normalizeDate(value)
+        }
+    }
+
     /// AI 漏掉的栏用本机认出的补上；补上的都算没把握
     public mutating func fillGaps(from local: TicketDraft) {
         func take(_ path: WritableKeyPath<TicketDraft, String>, _ field: TicketField) {
@@ -313,7 +325,7 @@ public struct TicketReader: Sendable {
         guard (200..<300).contains(status) else {
             throw TicketReaderError.http(status: status, message: Self.snippet(data))
         }
-        return try Self.parseDraft(Self.content(of: data))
+        return try Self.parseDraft(Self.content(of: data), today: today)
     }
 
     /// 检查 Key：列出这个 Key 能用的模型（不花额度）
@@ -389,8 +401,7 @@ public struct TicketReader: Sendable {
         model.range(of: #"thinking|reasoner|k2\.\d|k3|\bo[134](-|$)|gpt-[56]"#, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
-    /// 与网页版的 PROMPT 一致，另外：告诉模型今天的日期（票面只有月日时好推断年份），
-    /// 多要城市（新影院好填地区）和没把握的栏（表单里提示核对）；有本机读出的文字就附在后面
+    /// 模型提取票面字段和待核对的栏，有本机读出的文字就附在后面。
     static func prompt(today: Date, ocrText: String? = nil) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
@@ -413,7 +424,7 @@ public struct TicketReader: Sendable {
 
         {
           "title": "影片名（字符串）",
-          "date": "放映日期，格式 YYYY.MM.DD（月日不足两位补零），如 2026.03.15（字符串）",
+          "date": "放映日期，印有年份填 YYYY.MM.DD，只有月日填 MM.DD，如 01.01（字符串）",
           "format": "影片拷贝版本，优先从这些值中选：\(formatOptions.joined(separator: "、"))（字符串）",
           "cinema": "影院全称，含分店名（字符串）",
           "hall": "影厅名称（字符串）",
@@ -427,7 +438,7 @@ public struct TicketReader: Sendable {
         }
 
         注意：
-        - date 是放映日期，不是购票日期；只有月日没有年份时，结合截图中的购票时间或当前年份推断（今天是 \(todayText)）
+        - date 只抄放映日期。票面只有月日时填 MM.DD，不要补年份，也不要用下单或支付日期（今天是 \(todayText)）
         - format 注意区分新旧标注：票面写「杜比影院」也按新标注填「杜比视界 2D / 杜比视界 3D」
         - 无法确定的字段：字符串填 ""，price/note/special 填 null\(hint)
         """
@@ -450,7 +461,7 @@ public struct TicketReader: Sendable {
     }
 
     /// 模型的回答里取出 JSON（可能包在 ``` 里，前后带说明文字）
-    static func parseDraft(_ content: String) throws -> TicketDraft {
+    static func parseDraft(_ content: String, today: Date = .now) throws -> TicketDraft {
         let cleaned = content
             .replacingOccurrences(of: #"```(?:json)?"#, with: "", options: [.regularExpression, .caseInsensitive])
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -465,7 +476,6 @@ public struct TicketReader: Sendable {
         }
         var draft = TicketDraft()
         draft.title = string("title")
-        draft.date = normalizeDate(string("date"))
         draft.format = string("format").isEmpty ? "2D" : string("format")
         draft.cinema = string("cinema")
         draft.hall = string("hall")
@@ -479,6 +489,7 @@ public struct TicketReader: Sendable {
         draft.uncertain = Set(((object["uncertain"] as? [Any]) ?? []).compactMap {
             ($0 as? String).flatMap { TicketField(rawValue: $0.trimmingCharacters(in: .whitespaces).lowercased()) }
         })
+        draft.setRecognizedDate(string("date"), today: today)
         return draft
     }
 
