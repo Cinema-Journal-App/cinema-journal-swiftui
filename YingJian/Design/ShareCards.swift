@@ -689,7 +689,8 @@ struct AnnualReviewCardView: View {
                         ForEach(cinemas) { cinema in
                             HStack(spacing: 8) {
                                 ChainBadge(chain: cinema.chain, size: 22, date: cinema.latestDate)
-                                Text(cinema.name)
+                                Text(cinemas.contains { $0.name == cinema.name && $0.id != cinema.id }
+                                     ? "\(cinema.id.cityLabel) · \(cinema.name)" : cinema.name)
                                     .font(.system(size: 12.5, weight: .medium))
                                     .foregroundStyle(pal.ink)
                                     .lineLimit(1)

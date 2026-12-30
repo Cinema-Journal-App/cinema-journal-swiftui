@@ -7,11 +7,10 @@ struct CinemaMergeView: View {
     @AppStorage(IgnoreList.cinemaMerges) private var ignored = IgnoreList()
 
     var body: some View {
-        let summaries = Dictionary(store.library.cinemaSummaries().map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
-        let pending = (store.cleanup?.cinemaMerges ?? []).filter { !ignored.contains($0.id) }
+        let pending = store.cleanup?.pendingCinemaMerges(ignoring: ignored, in: store.library) ?? []
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text("这些影院名可能是同一家。选一个要保留的名字合并，其余名字的记录都会改成它，并同步到其他设备。")
+                Text("同一城市里，这些名字可能指向同一家影院。选一个要保留的名字，合并后会同步到其他设备。")
                     .font(.system(size: 14))
                     .foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -27,7 +26,7 @@ struct CinemaMergeView: View {
                     .padding(.top, 20)
                 } else {
                     ForEach(pending) { merge in
-                        MergeCard(merge: merge, summaries: summaries) {
+                        MergeCard(merge: merge) {
                             withAnimation { ignored.insert(merge.id) }
                         }
                     }
@@ -56,25 +55,25 @@ struct CinemaMergeView: View {
 
 private struct MergeCard: View {
     let merge: CinemaMerge
-    let summaries: [String: CinemaSummary]
     let onIgnore: () -> Void
 
     @Environment(MovieStore.self) private var store
     @State private var keep: String
     @State private var confirming = false
 
-    init(merge: CinemaMerge, summaries: [String: CinemaSummary], onIgnore: @escaping () -> Void) {
+    init(merge: CinemaMerge, onIgnore: @escaping () -> Void) {
         self.merge = merge
-        self.summaries = summaries
         self.onIgnore = onIgnore
         _keep = State(initialValue: merge.names[0])
     }
 
-    private var total: Int { merge.names.reduce(0) { $0 + (summaries[$1]?.visits ?? 0) } }
+    private func id(_ name: String) -> CinemaID { CinemaID(city: merge.city, name: name) }
+    private func visits(_ name: String) -> Int { store.library.records(atCinema: id(name)).count }
+    private var total: Int { merge.names.reduce(0) { $0 + visits($1) } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label(reason, systemImage: merge.reason == .sameName ? "equal.circle" : "questionmark.circle")
+            Label("\(id(keep).cityLabel) · \(reason)", systemImage: merge.reason == .sameName ? "equal.circle" : "questionmark.circle")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(merge.reason == .sameName ? Palette.accent : Palette.muted)
 
@@ -112,10 +111,10 @@ private struct MergeCard: View {
         .card()
         .confirmationDialog("合并成「\(keep)」？", isPresented: $confirming, titleVisibility: .visible) {
             Button("合并") {
-                withAnimation { _ = store.renameCinemas(Set(merge.names), to: keep) }
+                withAnimation { _ = store.renameCinemas(Set(merge.names), in: merge.city, to: keep) }
             }
         } message: {
-            Text("\(total - (summaries[keep]?.visits ?? 0)) 条记录的影院名会改成「\(keep)」，合并后共 \(total) 场。会同步到其他设备")
+            Text("「\(id(keep).cityLabel)」下的 \(total - visits(keep)) 条记录会改成「\(keep)」，合并后共 \(total) 场。会同步到其他设备。")
         }
     }
 
@@ -127,7 +126,7 @@ private struct MergeCard: View {
     }
 
     private func option(_ name: String) -> some View {
-        let s = summaries[name]
+        let s = store.library.cinemaSummary(for: id(name))
         return HStack(alignment: .top, spacing: 12) {
             Image(systemName: keep == name ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 20))
@@ -139,7 +138,7 @@ private struct MergeCard: View {
                     .foregroundStyle(Palette.ink)
                     .multilineTextAlignment(.leading)
                 if let s {
-                    Text([s.region, "\(s.visits) 场", dateSpan(s.firstDate, s.lastDate)].filter { !$0.isEmpty }.joined(separator: " · "))
+                    Text("\(s.visits) 场 · \(dateSpan(s.firstDate, s.lastDate))")
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.muted)
                 }

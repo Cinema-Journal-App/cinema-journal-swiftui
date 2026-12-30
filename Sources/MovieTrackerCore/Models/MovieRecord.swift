@@ -1,5 +1,18 @@
 import Foundation
 
+/// 影院按所在城市区分。未填城市也是一个独立的范围。
+public struct CinemaID: Hashable, Sendable {
+    public let city: String
+    public let name: String
+
+    public init(city: String, name: String) {
+        self.city = city.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public var key: String { CinemaCorrection.key(city: city, cinema: name) }
+}
+
 public struct MovieRecord: Codable, Identifiable, Equatable, Sendable {
     public var id: String
     public var title: String
@@ -18,6 +31,8 @@ public struct MovieRecord: Codable, Identifiable, Equatable, Sendable {
     public var year: Int
     /// 毫秒时间戳；0 表示旧数据迁移
     public var updatedAt: Int64
+
+    public var cinemaID: CinemaID { CinemaID(city: region, name: cinema) }
 
     public init(
         id: String = UUID().uuidString,

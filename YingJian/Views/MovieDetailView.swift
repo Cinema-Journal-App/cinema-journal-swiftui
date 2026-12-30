@@ -36,7 +36,7 @@ final class DetailPagerState {
     private static func scopeIDs(for route: DetailRoute, in library: Library) -> [String] {
         let ids: [String] = switch route.scope {
         case .all: library.records.map(\.id)
-        case .cinema(let name): library.records(atCinema: name).map(\.id)
+        case .cinema(let cinema): library.records(atCinema: cinema).map(\.id)
         case .list(let list): list.filter { library.record(id: $0) != nil }
         }
         return ids.contains(route.recordID) ? ids : [route.recordID]

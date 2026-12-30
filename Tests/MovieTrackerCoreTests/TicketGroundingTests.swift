@@ -26,11 +26,12 @@ private func draft(title: String = "", cinema: String = "", hall: String = "", c
 
 @Test func knownNamesRememberSpecialHallsByMajority() {
     let known = KnownNames(records: history)
-    #expect(known.specialByHall["万达影城 (华南 MALL 店)|激光IMAX厅"] == "IMAX GT")
+    let id = history[0].cinemaID
+    #expect(known.specialByHall[id]?["激光IMAX厅"] == "IMAX GT")
     // 一次普通、一次 LUXE：不算这个厅的特效
-    #expect(known.specialByHall["万达影城 (华南 MALL 店)|3号厅"] == nil)
+    #expect(known.specialByHall[id]?["3号厅"] == nil)
     #expect(known.titles.first == "星海归途")
-    #expect(known.hallsByCinema["万达影城 (华南 MALL 店)"] == ["激光IMAX厅", "3号厅"])
+    #expect(known.hallsByCinema[id] == ["激光IMAX厅", "3号厅"])
 }
 
 @Test func groundingUsesYourSpellingAndRemembersTheHall() {
@@ -57,6 +58,20 @@ private func draft(title: String = "", cinema: String = "", hall: String = "", c
     #expect(g.draft.special == "IMAX 激光")
     #expect(!g.rememberedSpecial)
     #expect(g.cinemaNote == nil)
+}
+
+@Test func ticketCityIsNotReplacedByOtherBranches() {
+    let cinema = "时代影院"
+    let beijing = MovieRecord(title: "甲", date: "2026.01.01", cinema: cinema, hall: "1厅", special: "IMAX GT", region: "北京")
+    let shanghai = MovieRecord(title: "乙", date: "2026.01.02", cinema: cinema, hall: "1厅", special: "杜比影院", region: "上海")
+    let ticket = draft(cinema: cinema, hall: "1厅", city: "上海")
+    #expect(groundTicket(ticket, known: KnownNames(records: [beijing])).region == "上海")
+    let both = KnownNames(records: [beijing, shanghai])
+    #expect(groundTicket(ticket, known: both).region == "上海")
+    #expect(groundTicket(ticket, known: both).draft.special == "杜比影院")
+    let noCity = groundTicket(draft(cinema: cinema, hall: "1厅"), known: both)
+    #expect(noCity.region.isEmpty)
+    #expect(noCity.draft.special == nil)
 }
 
 @Test func groundingNewCinemaUsesTheTicketCity() {

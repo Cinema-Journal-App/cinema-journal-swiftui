@@ -17,7 +17,9 @@ struct SearchView: View {
         let availableYears = library.sections.map(\.year)
         let availableRegions = library.regions
         let availableFormats = rankedValues(library.records.map { formatCategory(format: $0.format, special: $0.special) })
-        let availableCinemas = library.cinemas
+        let availableCinemas = library.cinemaIDs.filter {
+            !isUnknownCinema($0.name) && (filter.region == nil || $0.city == filter.region)
+        }
 
         VStack(spacing: 0) {
             filterBar(
@@ -59,7 +61,7 @@ struct SearchView: View {
         years: [Int],
         regions: [String],
         formats: [String],
-        cinemas: [String],
+        cinemas: [CinemaID],
         hasAnyPhotos: Bool
     ) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -91,6 +93,7 @@ struct SearchView: View {
                         ForEach(regions, id: \.self) { city in
                             Button {
                                 filter.region = city
+                                if filter.cinema?.city != city { filter.cinema = nil }
                             } label: {
                                 menuOption(city, selected: filter.region == city)
                             }
@@ -119,7 +122,7 @@ struct SearchView: View {
                     }
                 }
 
-                if !cinemas.isEmpty {
+                if !cinemas.isEmpty || filter.cinema != nil {
                     Menu {
                         Button {
                             filter.cinema = nil
@@ -130,11 +133,12 @@ struct SearchView: View {
                             Button {
                                 filter.cinema = cinema
                             } label: {
-                                menuOption(cinema, selected: filter.cinema == cinema)
+                                menuOption("\(cinema.name) · \(cinema.cityLabel)", selected: filter.cinema == cinema)
                             }
                         }
                     } label: {
-                        filterPill(filter.cinema.map(shortCinemaName) ?? "影院", active: filter.cinema != nil)
+                        filterPill(filter.cinema.map { "\(shortCinemaName($0.name)) · \($0.cityLabel)" } ?? "影院",
+                                   active: filter.cinema != nil)
                     }
                 }
 
@@ -370,7 +374,7 @@ struct SearchResultsView: View {
                             .padding(.horizontal, wide ? 24 : 20)
                         VStack(spacing: 0) {
                             ForEach(Array(cinemas.prefix(6).enumerated()), id: \.element.id) { index, cinema in
-                                NavigationLink(value: MainRoute.cinema(cinema.name)) {
+                                NavigationLink(value: MainRoute.cinema(cinema.id)) {
                                     CinemaResultRow(cinema: cinema)
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 10)
@@ -478,7 +482,7 @@ private struct CinemaResultRow: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
-                Text(verbatim: "\(cinema.region.isEmpty ? "城市未填" : cinema.region) · 去过 \(cinema.visits) 次")
+                Text(verbatim: "\(cinema.id.cityLabel) · 去过 \(cinema.visits) 次")
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.muted)
             }

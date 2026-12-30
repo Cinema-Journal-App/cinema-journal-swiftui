@@ -672,7 +672,7 @@ private struct ViewingMapSheet: View {
             subtitle = pending ? "正在匹配地址…" : "等待匹配"
         }
         return HStack(spacing: 6) {
-            NavigationLink(value: MainRoute.cinema(site.name)) {
+            NavigationLink(value: MainRoute.cinema(CinemaID(city: site.city, name: site.name))) {
                 HStack(spacing: 12) {
                     ChainBadge(chain: cinemaChain(site.name))
                     row(site.name, subtitle: subtitle, visits: site.visits)

@@ -68,26 +68,83 @@ private func match(_ id: Int, _ title: String, year: Int? = nil) -> PosterMatch 
     ]
     let suggestions = cinemaMergeSuggestions(records)
     #expect(suggestions == [
-        CinemaMerge(reason: .sameName, names: ["万达影城（华南Mall店）", "万达影城(华南MALL店)"]),
-        CinemaMerge(reason: .similarName, names: ["CGV影城（万象城IMAX店）", "CGV影城（万象城激光IMAX店）"]),
+        CinemaMerge(city: "东莞", reason: .sameName, names: ["万达影城（华南Mall店）", "万达影城(华南MALL店)"]),
+        CinemaMerge(city: "西安", reason: .similarName, names: ["CGV影城（万象城IMAX店）", "CGV影城（万象城激光IMAX店）"]),
     ])
+}
+
+@Test func cinemaMergeSuggestionsStayInOneCity() {
+    let full = "万达影城（中央店）"
+    let half = "万达影城(中央店)"
+    let beijing = rec("甲", "2026.05.01", cinema: full, region: "北京")
+    let shanghai = rec("乙", "2026.05.02", cinema: half, region: "上海")
+    #expect(cinemaMergeSuggestions([beijing, shanghai]).isEmpty)
+    let suggestions = cinemaMergeSuggestions([
+        beijing, shanghai,
+        rec("丙", "2026.05.03", cinema: half, region: "北京"),
+        rec("丁", "2026.05.04", cinema: full, region: "上海"),
+        rec("戊", "2026.05.05", cinema: full, region: "北京"),
+        rec("己", "2026.05.06", cinema: half, region: "上海"),
+        rec("庚", "2026.05.07", cinema: half),
+    ])
+    #expect(suggestions.count == 2)
+    #expect(Set(suggestions.map(\.id)).count == 2)
+    #expect(suggestions.first { $0.city == "北京" }?.names == [full, half])
+    #expect(suggestions.first { $0.city == "上海" }?.names == [half, full])
 }
 
 @Test func renamingCinemasStampsOnlyChangedRecords() {
     let a = rec("A", "2025.01.01", cinema: "甲", updatedAt: 5)
     let b = rec("B", "2025.01.02", cinema: "乙", updatedAt: 5)
     let c = rec("C", "2025.01.03", cinema: "丙", updatedAt: 5)
-    let out = renamingCinemas([a, b, c], ["甲", "乙"], to: " 乙 ", now: 99)
+    let out = renamingCinemas([a, b, c], ["甲", "乙"], in: "", to: " 乙 ", now: 99)
     #expect(out.map(\.cinema) == ["乙", "乙", "丙"])
     #expect(out.map(\.updatedAt) == [99, 5, 5])
-    #expect(renamingCinemas([a], ["甲"], to: "  ", now: 99) == [a])
+    #expect(renamingCinemas([a], ["甲"], in: "", to: "  ", now: 99) == [a])
+}
+
+@Test func ignoredCinemaNamesDoNotHideAnotherCity() {
+    let names = ["万达影城(中央店)", "万达影城（中央店）"]
+    let beijing = CinemaMerge(city: "北京", reason: .sameName, names: names)
+    let shanghai = CinemaMerge(city: "上海", reason: .sameName, names: names)
+    let local = names.map { CinemaID(city: "北京", name: $0) }
+    let all = local + names.map { CinemaID(city: "上海", name: $0) }
+    let legacy = names.joined(separator: "\u{1F}")
+    #expect(beijing.id == "北京\n" + legacy)
+    #expect(beijing.isIgnored(by: [beijing.id], among: all))
+    #expect(!shanghai.isIgnored(by: [beijing.id], among: all))
+    #expect(beijing.isIgnored(by: [legacy], among: local))
+    #expect(!beijing.isIgnored(by: [legacy], among: all))
+    #expect(!shanghai.isIgnored(by: [legacy], among: all))
+}
+
+@Test func renamingAndMergingOnlyTouchTheSelectedCity() {
+    let records = [
+        rec("甲", "2026.01.01", cinema: "时代", region: "北京"),
+        rec("乙", "2026.01.02", cinema: "时代", region: "上海"),
+        rec("丙", "2026.01.03", cinema: "时代影城", region: "北京"),
+        rec("丁", "2026.01.04", cinema: "时代影城", region: "上海"),
+        rec("戊", "2026.01.05", cinema: "时代"),
+    ]
+    let renamed = renamingCinemas(records, ["时代"], in: "北京", to: "时代新店", now: 90)
+    #expect(renamed[0].cinema == "时代新店")
+    #expect(renamed.dropFirst() == records.dropFirst())
+    let merged = renamingCinemas(records, ["时代", "时代影城"], in: "北京", to: "时代影城", now: 91)
+    #expect(merged[0].cinemaID == records[2].cinemaID)
+    #expect(merged.dropFirst() == records.dropFirst())
+    let moved = settingRegion(records, cinema: records[0].cinemaID, to: "天津", now: 92)
+    #expect(moved[0].region == "天津")
+    #expect(moved.dropFirst() == records.dropFirst())
+    let unnamed = renamingCinemas(records, ["时代"], in: "", to: "月光", now: 93)
+    #expect(unnamed.last?.cinema == "月光")
+    #expect(unnamed.dropLast() == records.dropLast())
 }
 
 @Test func settingRegionForOneCinema() {
     let a = rec("A", "2025.01.01", cinema: "甲", region: "", updatedAt: 5)
     let b = rec("B", "2025.01.02", cinema: "甲", region: "西安", updatedAt: 5)
     let c = rec("C", "2025.01.03", cinema: "乙", region: "", updatedAt: 5)
-    let out = settingRegion([a, b, c], cinema: "甲", to: "西安", now: 99)
+    let out = settingRegion([a, b, c], cinema: a.cinemaID, to: "西安", now: 99)
     #expect(out.map(\.region) == ["西安", "西安", ""])
     #expect(out.map(\.updatedAt) == [99, 5, 5])
 }

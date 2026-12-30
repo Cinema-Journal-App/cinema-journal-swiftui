@@ -77,7 +77,7 @@ final class MovieStore {
 
     // MARK: - Mutations
 
-    /// 新增一条。地区留空时按这家影院去过的地区补上（与网页版一致）
+    /// 新增一条。地区留空时，只补全能唯一确定的城市。
     @discardableResult
     func add(_ draft: MovieRecord) throws -> String {
         var r = draft
@@ -97,8 +97,8 @@ final class MovieStore {
         let current = payload.records[index]
         var r = draft
         r.year = MovieRecord.deriveYear(from: r.date)
-        if r.region.isEmpty {
-            r.region = learnRegionMap(payload.records.filter { $0.id != r.id })[r.cinema] ?? ""
+        if r.region.isEmpty, r.cinema != current.cinema {
+            r.region = library.regionByCinema[r.cinema] ?? ""
         }
         r.updatedAt = current.updatedAt
         // 没改内容就不动，免得白白触发一次同步
@@ -261,13 +261,13 @@ final class MovieStore {
 
     /// 几家影院合成一个名字，或给一家影院改名；返回改动的记录数
     @discardableResult
-    func renameCinemas(_ names: Set<String>, to newName: String) -> Int {
-        commit(records: renamingCinemas(payload.records, names, to: newName, now: now()))
+    func renameCinemas(_ names: Set<String>, in city: String, to newName: String) -> Int {
+        commit(records: renamingCinemas(payload.records, names, in: city, to: newName, now: now()))
     }
 
     /// 一家影院所有记录的城市
     @discardableResult
-    func setRegion(_ region: String, forCinema cinema: String) -> Int {
+    func setRegion(_ region: String, forCinema cinema: CinemaID) -> Int {
         commit(records: settingRegion(payload.records, cinema: cinema, to: region, now: now()))
     }
 
@@ -310,8 +310,9 @@ final class MovieStore {
         var next = payload
         next.records = records
         for (old, new) in zip(payload.records, records) where old.cinema != new.cinema || old.region != new.region {
-            let source = CinemaCorrection.key(city: old.region, cinema: old.cinema)
-            let target = CinemaCorrection.key(city: new.region, cinema: new.cinema)
+            let source = old.cinemaID.key
+            let target = new.cinemaID.key
+            guard source != target else { continue }
             guard let location = next.cinemaCorrections[source]?.location else { continue }
             if next.cinemaCorrections[target]?.location == nil {
                 next.cinemaCorrections[target] = CinemaCorrection(location: location, updatedAt: new.updatedAt)

@@ -1,7 +1,7 @@
 import Foundation
 
 // 认出的票按你自己的记录校正：片名、影院、影厅用你记过的写法，特效厅按这个厅以前的记录补，
-// 新影院用票上的城市当地区。都只影响表单里先填什么，保存前你都能改
+// 影院历史按城市区分。都只影响表单里先填什么，保存前你都能改
 
 /// 你记过的名字
 public struct KnownNames: Sendable {
@@ -9,16 +9,16 @@ public struct KnownNames: Sendable {
     /// 按去的次数排
     public var cinemas: [String]
     public var regionByCinema: [String: String]
-    public var hallsByCinema: [String: [String]]
-    /// 「影院|影厅」→ 这个厅多数记录标的特效厅
-    public var specialByHall: [String: String]
+    public var hallsByCinema: [CinemaID: [String]]
+    /// 每家影院各影厅最常标注的特效厅
+    public var specialByHall: [CinemaID: [String: String]]
 
     public init(
         titles: [String] = [],
         cinemas: [String] = [],
         regionByCinema: [String: String] = [:],
-        hallsByCinema: [String: [String]] = [:],
-        specialByHall: [String: String] = [:]
+        hallsByCinema: [CinemaID: [String]] = [:],
+        specialByHall: [CinemaID: [String: String]] = [:]
     ) {
         self.titles = titles
         self.cinemas = cinemas
@@ -33,19 +33,16 @@ public struct KnownNames: Sendable {
             cinemas: rankedValues(records.map(\.cinema).filter { !isUnknownCinema($0) }),
             regionByCinema: learnRegionMap(records)
         )
-        var halls: [String: [String]] = [:]
-        var specials: [String: [String]] = [:]
-        for r in records where !r.cinema.isEmpty && !r.hall.isEmpty {
-            halls[r.cinema, default: []].append(r.hall)
-            specials[Self.hallKey(r.cinema, r.hall), default: []].append(r.special ?? "")
-        }
-        hallsByCinema = halls.mapValues { rankedValues($0) }
-        // 没标特效厅的记录也算一票：这个厅多数时候是普通场就不补
-        specialByHall = specials.compactMapValues { values in
-            let counts = Dictionary(values.map { ($0, 1) }, uniquingKeysWith: +)
-            guard let top = rankedValues(values).first, !top.isEmpty,
-                  counts[top, default: 0] > counts["", default: 0] else { return nil }
-            return top
+        let withHall = records.filter { !isUnknownCinema($0.cinema) && !$0.hall.isEmpty }
+        for (id, visits) in Dictionary(grouping: withHall, by: \.cinemaID) {
+            hallsByCinema[id] = rankedValues(visits.map(\.hall))
+            // 没标特效厅的记录也算一票：这个厅多数时候是普通场就不补
+            specialByHall[id] = Dictionary(grouping: visits, by: \.hall).compactMapValues { rows in
+                let values = rows.map { $0.special ?? "" }
+                guard let top = rankedValues(values).first,
+                      values.filter({ $0 == top }).count > values.filter(\.isEmpty).count else { return nil }
+                return top
+            }
         }
     }
 
@@ -118,7 +115,7 @@ public struct GroundedTicket: Equatable, Sendable {
     public var cinemaNote: CinemaNote?
     /// 特效厅是按这个厅以前的记录补的
     public var rememberedSpecial = false
-    /// 地区：去过的影院用记过的地区，新影院用票上的城市
+    /// 票面未写城市时，只用能唯一确定的历史城市补全。
     public var region = ""
 }
 
@@ -158,22 +155,23 @@ public func groundTicket(_ scanned: TicketDraft, known: KnownNames, aliases: Tic
         }
     }
 
+    result.region = d.city.isEmpty ? known.regionByCinema[d.cinema] ?? "" : d.city
+    let cinema = CinemaID(city: result.region, name: d.cinema)
     if !d.hall.isEmpty, !d.cinema.isEmpty {
         if let alias = aliases.hall(for: d.hall, at: d.cinema) {
             d.hall = alias
-        } else if let hit = matchHall(d.hall, among: known.hallsByCinema[d.cinema] ?? []) {
+        } else if let hit = matchHall(d.hall, among: known.hallsByCinema[cinema] ?? []) {
             d.hall = hit
         }
     }
 
     if d.special == nil, !d.cinema.isEmpty, !d.hall.isEmpty,
-       let special = known.specialByHall[KnownNames.hallKey(d.cinema, d.hall)] {
+       let special = known.specialByHall[cinema]?[d.hall] {
         d.special = special
         d.uncertain.insert(.special)
         result.rememberedSpecial = true
     }
 
-    result.region = known.regionByCinema[d.cinema] ?? d.city
     result.draft = d
     return result
 }

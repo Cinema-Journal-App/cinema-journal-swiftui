@@ -22,7 +22,10 @@ import Testing
         let byDolby = RecordFilter(formatCategory: "杜比视界").apply(to: sample)
         #expect(byDolby.map(\.id) == ["4"])
 
-        let byCinema = RecordFilter(cinema: "百老汇电影中心").apply(to: sample)
+        var elsewhere = sample[1]
+        elsewhere.id = "5"
+        elsewhere.region = "上海"
+        let byCinema = RecordFilter(cinema: sample[1].cinemaID).apply(to: sample + [elsewhere])
         #expect(byCinema.map(\.id) == ["2"])
 
         let byPhoto = RecordFilter(onlyWithPhoto: true).apply(to: sample, photoIDs: ["2", "4"])

@@ -23,18 +23,21 @@ public func matchCinema(
     regionByCinema: [String: String] = [:]
 ) -> NameMatch {
     guard !isUnknownCinema(name) else { return .none }
+    let candidates = known.filter { candidate in
+        guard !city.isEmpty, let region = regionByCinema[candidate], !region.isEmpty else { return true }
+        return city == region
+    }
     let key = comparableName(name)
-    if let hit = known.first(where: { comparableName($0) == key }) { return .same(hit) }
+    if let hit = candidates.first(where: { comparableName($0) == key }) { return .same(hit) }
     let skeleton = nameSkeleton(name)
-    if let hit = known.first(where: { nameSkeleton($0) == skeleton }) { return .same(hit) }
+    if let hit = candidates.first(where: { nameSkeleton($0) == skeleton }) { return .same(hit) }
 
     let chain = cinemaChain(name)
     let branch = cinemaBranch(name)
     guard !chain.isEmpty, branch.count >= 2 else { return .none }
     var likely: [String] = []
     var maybe: (name: String, score: Double)?
-    for candidate in known where cinemaChain(candidate) == chain {
-        if !city.isEmpty, let region = regionByCinema[candidate], !region.isEmpty, region != city { continue }
+    for candidate in candidates where cinemaChain(candidate) == chain {
         let other = cinemaBranch(candidate)
         guard other.count >= 2 else { continue }
         let contained = other.contains(branch) || branch.contains(other)

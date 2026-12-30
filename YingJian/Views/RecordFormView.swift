@@ -176,9 +176,9 @@ struct RecordFormView: View {
                         row("影院", text: $cinema, prompt: "输入时会联想去过的影院", field: .cinema, next: .hall,
                             suggestions: suggestions(store.library.cinemas, matching: cinema))
                         row("影厅", text: $hall, prompt: "杜比视界·全景声厅", field: .hall, next: .seat,
-                            suggestions: suggestions(store.library.halls(for: cinema.trimmed), matching: hall))
+                            suggestions: suggestions(store.library.halls(for: CinemaID(city: region, name: cinema)), matching: hall))
                         row("座位", text: $seat, prompt: "5排13座", field: .seat, next: .region)
-                        row("地区", text: $region, prompt: "去过的影院会自动带出", field: .region, next: .price,
+                        row("地区", text: $region, prompt: "同名分店请填写城市", field: .region, next: .price,
                             suggestions: suggestions(store.library.regions, matching: region))
                     }
                     .listRowBackground(Palette.surface)
@@ -303,15 +303,13 @@ struct RecordFormView: View {
             } message: {
                 Text(saveFailure ?? "")
             }
-            // 换影院时带出这家影院去过的地区（与网页版一致）；没去过的新影院用票上的城市
-            .onChange(of: cinema) { _, value in
+            // 先保留票面城市，手动选影院时只补全唯一的已知城市。
+            .onChange(of: cinema) { previous, value in
                 let name = value.trimmed
-                if let known = store.library.regionByCinema[name] {
-                    region = known
-                } else if let scan, name == scan.grounded.draft.cinema || name == scan.grounded.recognized.cinema {
+                if let scan, name == scan.grounded.draft.cinema || name == scan.grounded.recognized.cinema {
                     region = scan.grounded.region
-                } else {
-                    region = ""
+                } else if region.isEmpty || (editing == nil && region == store.library.regionByCinema[previous.trimmed]) {
+                    region = store.library.regionByCinema[name] ?? ""
                 }
             }
             .onChange(of: ticketImage) { _, image in

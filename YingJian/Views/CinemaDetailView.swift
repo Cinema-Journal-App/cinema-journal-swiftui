@@ -9,8 +9,8 @@ struct CinemaDetailView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.usesUnifiedTopBar) private var usesUnifiedTopBar
     @Environment(MainNavigation.self) private var navigation
-    /// 改名、合并后跟着换成新名字
-    @State private var name: String
+    /// 改名、合并或修改城市后，详情跟随保存后的分店。
+    @State private var cinema: CinemaID
     @State private var locationSite: CinemaSite?
 
     enum Sheet: String, Identifiable {
@@ -18,8 +18,8 @@ struct CinemaDetailView: View {
         var id: String { rawValue }
     }
 
-    init(name: String, zoom: Namespace.ID) {
-        _name = State(initialValue: name)
+    init(cinema: CinemaID, zoom: Namespace.ID) {
+        _cinema = State(initialValue: cinema)
         self.zoom = zoom
     }
 
@@ -28,14 +28,14 @@ struct CinemaDetailView: View {
     var body: some View {
         @Bindable var navigation = navigation
         let library = store.library
-        let records = library.records(atCinema: name)
+        let records = library.records(atCinema: cinema)
         Group {
-            if let summary = library.cinemaSummaries().first(where: { $0.name == name }), !records.isEmpty {
+            if let summary = library.cinemaSummary(for: cinema) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 28) {
                         header(summary)
                         if !summary.region.isEmpty && !summary.isUnknown {
-                            let site = CinemaSite(city: summary.region, name: name, visits: summary.visits)
+                            let site = CinemaSite(city: cinema.city, name: cinema.name, visits: summary.visits)
                             Button {
                                 locationSite = site
                             } label: {
@@ -77,9 +77,9 @@ struct CinemaDetailView: View {
         .sheet(item: $navigation.cinemaSheet) { sheet in
             Group {
                 switch sheet {
-                case .rename: CinemaRenameSheet(name: name) { name = $0 }
-                case .merge: CinemaMergeSheet(name: name) { name = $0 }
-                case .region: CinemaRegionSheet(name: name)
+                case .rename: CinemaRenameSheet(cinema: cinema) { cinema = $0 }
+                case .merge: CinemaMergeSheet(cinema: cinema) { cinema = $0 }
+                case .region: CinemaRegionSheet(cinema: cinema) { cinema = $0 }
                 }
             }
             .environment(store)
@@ -98,7 +98,7 @@ struct CinemaDetailView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
                     if !c.chain.isEmpty { tag(c.chain, color: chainColor(c.chain)) }
-                    tag(c.region.isEmpty ? "没填城市" : c.region, color: Palette.muted)
+                    tag(c.id.cityLabel, color: Palette.muted)
                 }
             }
         }
@@ -261,7 +261,7 @@ struct CinemaDetailView: View {
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
                         ForEach(rs) { record in
                             let source = "cinema-\(record.id)"
-                            let detail = DetailRoute(recordID: record.id, sourceID: source, scope: .cinema(name))
+                            let detail = DetailRoute(recordID: record.id, sourceID: source, scope: .cinema(cinema))
                             NavigationLink(value: MainRoute.detail(detail)) {
                                 PosterTile(record: record, match: library.poster(for: record), zoom: zoom, sourceID: source)
                             }
@@ -291,28 +291,28 @@ struct CinemaMenu: View {
 
 // MARK: - 改名
 
-/// 一家影院改名；改成已有的名字就是合并
+/// 同城已有目标名称时，改名会并入那家影院。
 struct CinemaRenameSheet: View {
-    let name: String
-    let onDone: (String) -> Void
+    let cinema: CinemaID
+    let onDone: (CinemaID) -> Void
 
     @Environment(MovieStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var text: String
     @FocusState private var focused: Bool
 
-    init(name: String, onDone: @escaping (String) -> Void) {
-        self.name = name
+    init(cinema: CinemaID, onDone: @escaping (CinemaID) -> Void) {
+        self.cinema = cinema
         self.onDone = onDone
-        _text = State(initialValue: isUnknownCinema(name) ? "" : name)
+        _text = State(initialValue: isUnknownCinema(cinema.name) ? "" : cinema.name)
     }
 
-    private var target: String { cleanedName(text) }
+    private var target: CinemaID { CinemaID(city: cinema.city, name: cleanedName(text)) }
 
     var body: some View {
         let library = store.library
-        let count = library.records(atCinema: name).count
-        let existing = target == name ? 0 : library.records(atCinema: target).count
+        let count = library.records(atCinema: cinema).count
+        let existing = target == cinema || target.name.isEmpty ? 0 : library.records(atCinema: target).count
         NavigationStack {
             Form {
                 Section {
@@ -320,16 +320,16 @@ struct CinemaRenameSheet: View {
                         .focused($focused)
                 } footer: {
                     if existing > 0 {
-                        Text("「\(target)」已经有 \(existing) 条记录，改名后两家会合成一家，共 \(count + existing) 场")
+                        Text("\(cinema.cityLabel)的「\(target.name)」已有 \(existing) 场。这 \(count) 场并入后共 \(count + existing) 场。")
                     } else {
-                        Text("会改动这家影院的 \(count) 条记录，并同步到其他设备")
+                        Text("只修改「\(cinema.cityLabel)」下的 \(count) 条记录，并同步到其他设备。")
                     }
                 }
                 .listRowBackground(Palette.surface)
             }
             .scrollContentBackground(.hidden)
             .background(Palette.background)
-            .navigationTitle(isUnknownCinema(name) ? "填写影院" : "影院改名")
+            .navigationTitle(isUnknownCinema(cinema.name) ? "填写影院" : "影院改名")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -337,12 +337,12 @@ struct CinemaRenameSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(existing > 0 ? "合并" : "保存") {
-                        store.renameCinemas([name], to: target)
+                        guard store.renameCinemas([cinema.name], in: cinema.city, to: target.name) > 0 else { return }
                         onDone(target)
                         dismiss()
                     }
                     .fontWeight(.semibold)
-                    .disabled(target.isEmpty || target == name)
+                    .disabled(target.name.isEmpty || target == cinema || count == 0)
                 }
             }
         }
@@ -354,10 +354,10 @@ struct CinemaRenameSheet: View {
 
 // MARK: - 并入其他影院
 
-/// 选一家影院，把这家的记录都改成它的名字
+/// 只能并入同一城市的影院。
 struct CinemaMergeSheet: View {
-    let name: String
-    let onDone: (String) -> Void
+    let cinema: CinemaID
+    let onDone: (CinemaID) -> Void
 
     @Environment(MovieStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -365,25 +365,29 @@ struct CinemaMergeSheet: View {
     @State private var target: CinemaSummary?
 
     var body: some View {
-        let all = store.library.cinemaSummaries()
-        let me = all.first { $0.name == name }
-        let others = all.filter { $0.name != name && !$0.isUnknown }
-            .filter { query.isEmpty || comparableName($0.name).contains(comparableName(query)) }
-        let nearby = others.filter { $0.region == me?.region }
-        let rest = others.filter { $0.region != me?.region }
+        let library = store.library
+        let me = library.cinemaSummary(for: cinema)
+        let q = comparableName(query)
+        let others = library.cinemaIDs.filter {
+            $0.city == cinema.city && $0 != cinema && !isUnknownCinema($0.name)
+                && (q.isEmpty || comparableName($0.name).contains(q))
+        }.compactMap { library.cinemaSummary(for: $0) }
         NavigationStack {
             List {
                 Section {
-                    Text("选中的影院名会保留；「\(me?.displayName ?? name)」的 \(me?.visits ?? 0) 条记录会改成它的名字")
+                    Text("「\(me?.displayName ?? cinema.name)」的 \(me?.visits ?? 0) 场将并入所选影院，保留所选影院的名字。")
                         .font(.system(size: 13))
                         .foregroundStyle(Palette.muted)
                         .listRowBackground(Color.clear)
                 }
-                if !nearby.isEmpty {
-                    Section(me?.region.isEmpty == false ? "同在\(me!.region)" : "没填城市") { rows(nearby) }
-                }
-                if !rest.isEmpty {
-                    Section("其他城市") { rows(rest) }
+                Section(cinema.cityLabel) {
+                    if others.isEmpty {
+                        Text(q.isEmpty ? "没有可合并的其他影院。若城市填错了，请先设置城市。" : "没有符合条件的影院")
+                            .foregroundStyle(Palette.muted)
+                            .listRowBackground(Palette.surface)
+                    } else {
+                        rows(others)
+                    }
                 }
             }
             .scrollContentBackground(.hidden)
@@ -403,12 +407,12 @@ struct CinemaMergeSheet: View {
                 presenting: target
             ) { t in
                 Button("合并") {
-                    store.renameCinemas([name], to: t.name)
-                    onDone(t.name)
+                    guard store.renameCinemas([cinema.name], in: cinema.city, to: t.name) > 0 else { return }
+                    onDone(t.id)
                     dismiss()
                 }
             } message: { t in
-                Text("\(me?.visits ?? 0) 条记录的影院会改成「\(t.name)」，合并后共 \((me?.visits ?? 0) + t.visits) 场。会同步到其他设备")
+                Text("「\(cinema.cityLabel)」下的 \(me?.visits ?? 0) 场将并入「\(t.name)」，合并后共 \((me?.visits ?? 0) + t.visits) 场。会同步到其他设备。")
             }
         }
         .tint(Palette.accent)
@@ -429,7 +433,8 @@ struct CinemaMergeSheet: View {
 
 /// 一家影院所有记录的城市
 struct CinemaRegionSheet: View {
-    let name: String
+    let cinema: CinemaID
+    let onDone: (CinemaID) -> Void
 
     @Environment(MovieStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -437,16 +442,19 @@ struct CinemaRegionSheet: View {
 
     var body: some View {
         let library = store.library
-        let records = library.records(atCinema: name)
-        let mixed = Set(records.map(\.region)).count > 1
+        let count = library.records(atCinema: cinema).count
+        let target = CinemaID(city: text, name: cinema.name)
+        let existing = target == cinema || target.city.isEmpty ? 0 : library.records(atCinema: target).count
         NavigationStack {
             Form {
                 Section {
                     TextField("城市", text: $text)
                 } footer: {
-                    Text(mixed
-                         ? "这家影院的记录里填了不同的城市，保存后 \(records.count) 条记录都会改成这个"
-                         : "会改动这家影院的 \(records.count) 条记录，并同步到其他设备")
+                    if existing > 0 {
+                        Text("「\(target.city)」已有 \(existing) 场同名影院记录。将「\(cinema.cityLabel)」的 \(count) 场移入后，共 \(count + existing) 场。")
+                    } else {
+                        Text("只移动「\(cinema.cityLabel)」下的 \(count) 条记录，并同步到其他设备。")
+                    }
                 }
                 .listRowBackground(Palette.surface)
                 if !library.regions.isEmpty {
@@ -470,18 +478,19 @@ struct CinemaRegionSheet: View {
                     Button("取消") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") {
-                        store.setRegion(text, forCinema: name)
+                    Button(existing > 0 ? "移动并合并" : "保存") {
+                        guard store.setRegion(target.city, forCinema: cinema) > 0 else { return }
+                        onDone(target)
                         dismiss()
                     }
                     .fontWeight(.semibold)
-                    .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(target.city.isEmpty || target == cinema || count == 0)
                 }
             }
         }
         .tint(Palette.accent)
         .presentationDetents([.medium, .large])
-        .onAppear { text = library.regionByCinema[name] ?? "" }
+        .onAppear { text = cinema.city }
     }
 }
 

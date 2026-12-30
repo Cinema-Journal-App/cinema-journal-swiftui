@@ -52,12 +52,13 @@ struct Library {
     let sections: [YearSection]
     let cinemaCount: Int
     let regionCount: Int
+    let cinemaIDs: [CinemaID]
+    private let byCinema: [CinemaID: [MovieRecord]]
 
     /// 录入表单的联想（按出现次数排序，与网页版一致）
     let cinemas: [String]
     let regions: [String]
     let regionByCinema: [String: String]
-    private let hallsByCinema: [String: [String]]
 
     private let byID: [String: MovieRecord]
     private let ordinals: [String: Int]
@@ -104,20 +105,23 @@ struct Library {
         }
 
         // 与影院总览同一口径：「?」不算一家影院，它的「未知」也不算一座城市
-        let knownCinema = sorted.filter { !isUnknownCinema($0.cinema) }
-        cinemaCount = Set(knownCinema.map(\.cinema)).count
-        regionCount = Set(knownCinema.map(\.region).filter { !$0.isEmpty }).count
+        let visits = Dictionary(grouping: sorted, by: \.cinemaID)
+        byCinema = visits
+        cinemaIDs = visits.sorted { lhs, rhs in
+            if lhs.value.count != rhs.value.count { return lhs.value.count > rhs.value.count }
+            if lhs.value[0].date != rhs.value[0].date { return lhs.value[0].date > rhs.value[0].date }
+            if lhs.key.name != rhs.key.name { return lhs.key.name.localizedStandardCompare(rhs.key.name) == .orderedAscending }
+            return lhs.key.city < rhs.key.city
+        }.map(\.key)
+        let known = cinemaIDs.filter { !isUnknownCinema($0.name) }
+        cinemaCount = known.count
+        regionCount = Set(known.map(\.city).filter { !$0.isEmpty }).count
 
         // 按存储顺序统计，次数相同时的先后与网页版一致
         let stored = payload.records
         cinemas = rankedValues(stored.map(\.cinema).filter { $0 != "?" && $0 != "？" })
         regions = rankedValues(stored.map(\.region))
         regionByCinema = learnRegionMap(stored)
-        var hallLists: [String: [String]] = [:]
-        for r in stored where !r.cinema.isEmpty && !r.hall.isEmpty {
-            hallLists[r.cinema, default: []].append(r.hall)
-        }
-        hallsByCinema = hallLists.mapValues { rankedValues($0) }
 
         posters = payload.posters
         var byTitle: [String: [(year: Int, match: PosterMatch?)]] = [:]
@@ -134,7 +138,7 @@ struct Library {
     }
 
     func record(id: String) -> MovieRecord? { byID[id] }
-    func halls(for cinema: String) -> [String] { hallsByCinema[cinema] ?? [] }
+    func halls(for cinema: CinemaID) -> [String] { rankedValues(records(atCinema: cinema).map(\.hall)) }
 
     /// 疑似重复：同片名同日期。可能是误录，也可能是同一天二刷，由用户确认
     func duplicate(title: String, date: String) -> MovieRecord? {
@@ -174,31 +178,26 @@ struct Library {
         records.reduce(0) { $0 + ($1.title == title ? 1 : 0) }
     }
 
-    func records(atCinema name: String) -> [MovieRecord] {
-        records.filter { $0.cinema == name }
+    func records(atCinema id: CinemaID) -> [MovieRecord] {
+        byCinema[id] ?? []
     }
 
     /// 每家影院的概况，去得多的在前
     func cinemaSummaries() -> [CinemaSummary] {
-        let groups = Dictionary(grouping: records, by: \.cinema)
-        return groups.map { name, rs in
-            // records 是新 → 旧
-            CinemaSummary(
-                name: name,
-                chain: cinemaChain(name),
-                region: rankedValues(rs.map(\.region)).first ?? "",
-                visits: rs.count,
-                firstDate: rs.last?.date ?? "",
-                lastDate: rs.first?.date ?? "",
-                spend: rs.reduce(0) { $0 + (approxCNY(price: $1.price, currency: $1.currency) ?? 0) },
-                formats: rankedValues(rs.map(\.category).filter { $0 != "其他" })
-            )
-        }
-        .sorted {
-            if $0.visits != $1.visits { return $0.visits > $1.visits }
-            if $0.lastDate != $1.lastDate { return $0.lastDate > $1.lastDate }
-            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
-        }
+        cinemaIDs.compactMap { cinemaSummary(for: $0) }
+    }
+
+    func cinemaSummary(for id: CinemaID) -> CinemaSummary? {
+        guard let rs = byCinema[id] else { return nil }
+        return CinemaSummary(
+            id: id,
+            chain: cinemaChain(id.name),
+            visits: rs.count,
+            firstDate: rs.last?.date ?? "",
+            lastDate: rs.first?.date ?? "",
+            spend: rs.reduce(0) { $0 + (approxCNY(price: $1.price, currency: $1.currency) ?? 0) },
+            formats: rankedValues(rs.map(\.category).filter { $0 != "其他" })
+        )
     }
 
     /// 首页主卡：最近的一场待看；没有待看就是最近看过的一场

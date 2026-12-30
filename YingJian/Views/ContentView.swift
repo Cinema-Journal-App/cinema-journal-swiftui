@@ -7,7 +7,7 @@ enum DetailScope: Hashable {
     /// 首页的全部记录（新 → 旧）
     case all
     /// 一家影院的记录
-    case cinema(String)
+    case cinema(CinemaID)
     /// 指定的几条，比如搜索结果
     case list([String])
 }
@@ -25,7 +25,7 @@ enum MainRoute: Hashable {
     case stats
     case cinemas
     case viewingMap
-    case cinema(String)
+    case cinema(CinemaID)
     case cinemaMerge
     case titleFix
     case detail(DetailRoute)
@@ -155,8 +155,8 @@ struct ContentView: View {
                             ViewingMapView(cities: ViewingCity.grouped(store.records), isFullscreen: $navigation.mapFullscreen)
                         case .cinemas:
                             CinemaOverviewView(sort: $navigation.cinemaSort)
-                        case .cinema(let name):
-                            CinemaDetailView(name: name, zoom: zoom)
+                        case .cinema(let cinema):
+                            CinemaDetailView(cinema: cinema, zoom: zoom)
                         case .cinemaMerge:
                             CinemaMergeView()
                         case .titleFix:

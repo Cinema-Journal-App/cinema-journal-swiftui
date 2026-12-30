@@ -205,22 +205,39 @@ public struct CinemaMerge: Identifiable, Equatable, Sendable {
         public static func < (a: Reason, b: Reason) -> Bool { a.rawValue < b.rawValue }
     }
 
+    public let city: String
     public let reason: Reason
-    /// 场次多的在前
+    /// 同城候选，场次多的在前
     public let names: [String]
 
-    public var id: String { names.sorted().joined(separator: "\u{1F}") }
+    private var namesID: String { names.sorted().joined(separator: "\u{1F}") }
+    public var id: String { city + "\n" + namesID }
+
+    public func isIgnored(by ids: Set<String>, among cinemas: [CinemaID]) -> Bool {
+        if ids.contains(id) { return true }
+        // 旧版仅保存名称组。只有这些名字都只出现在当前城市时，才能沿用原选择。
+        guard ids.contains(namesID) else { return false }
+        return !cinemas.contains { $0.city != city && names.contains($0.name) }
+    }
 }
 
 /// 可能是同一家的影院；只是建议，要用户确认后才合并
 public func cinemaMergeSuggestions(_ records: [MovieRecord]) -> [CinemaMerge] {
-    var counts: [String: Int] = [:]
-    var regionLists: [String: [String]] = [:]
+    var cities: [String: [String: Int]] = [:]
     for r in records where !isUnknownCinema(r.cinema) {
-        counts[r.cinema, default: 0] += 1
-        regionLists[r.cinema, default: []].append(r.region)
+        let id = r.cinemaID
+        cities[id.city, default: [:]][id.name, default: 0] += 1
     }
-    let region = regionLists.mapValues { rankedValues($0).first ?? "" }
+    let suggestions = cities.flatMap { cinemaMergeSuggestions(city: $0.key, counts: $0.value) }
+    func visits(_ group: CinemaMerge) -> Int { cities[group.city]![group.names[0]]! }
+    return suggestions.sorted {
+        if $0.reason != $1.reason { return $0.reason < $1.reason }
+        if visits($0) != visits($1) { return visits($0) > visits($1) }
+        return $0.id < $1.id
+    }
+}
+
+private func cinemaMergeSuggestions(city: String, counts: [String: Int]) -> [CinemaMerge] {
     func byCount(_ names: [String]) -> [String] {
         names.sorted { counts[$0]! != counts[$1]! ? counts[$0]! > counts[$1]! : $0 < $1 }
     }
@@ -229,7 +246,7 @@ public func cinemaMergeSuggestions(_ records: [MovieRecord]) -> [CinemaMerge] {
     var groups: [String: [String]] = [:]
     for name in counts.keys { groups[comparableName(name), default: []].append(name) }
     var suggestions = groups.values.filter { $0.count > 1 }
-        .map { CinemaMerge(reason: .sameName, names: byCount($0)) }
+        .map { CinemaMerge(city: city, reason: .sameName, names: byCount($0)) }
 
     // 同城同院线的两两比较
     let leaders = byCount(groups.values.map { byCount($0)[0] })
@@ -237,28 +254,25 @@ public func cinemaMergeSuggestions(_ records: [MovieRecord]) -> [CinemaMerge] {
     for name in leaders {
         let core = cinemaCore(name)
         guard core.count >= 2 else { continue }
-        buckets[region[name]! + "\u{1F}" + cinemaChain(name), default: []].append((name, core))
+        buckets[cinemaChain(name), default: []].append((name, core))
     }
     for bucket in buckets.values {
         for (i, a) in bucket.enumerated() {
             for b in bucket[(i + 1)...] where a.core == b.core || a.core.contains(b.core) || b.core.contains(a.core) {
-                suggestions.append(CinemaMerge(reason: .similarName, names: byCount([a.name, b.name])))
+                suggestions.append(CinemaMerge(city: city, reason: .similarName, names: byCount([a.name, b.name])))
             }
         }
     }
-    return suggestions.sorted {
-        $0.reason != $1.reason ? $0.reason < $1.reason
-            : counts[$0.names[0]]! != counts[$1.names[0]]! ? counts[$0.names[0]]! > counts[$1.names[0]]!
-            : $0.id < $1.id
-    }
+    return suggestions
 }
 
-/// 把这些影院的记录改成同一个名字（合并、纠错）。只改有变化的记录，并记修改时间
-public func renamingCinemas(_ records: [MovieRecord], _ names: Set<String>, to newName: String, now: Int64) -> [MovieRecord] {
+/// 只在指定城市改名或合并，未填城市传空串。
+public func renamingCinemas(_ records: [MovieRecord], _ names: Set<String>, in city: String, to newName: String, now: Int64) -> [MovieRecord] {
     let target = cleanedName(newName)
     guard !target.isEmpty else { return records }
+    let sources = Set(names.map { CinemaID(city: city, name: $0) })
     return records.map { r in
-        guard names.contains(r.cinema), r.cinema != target else { return r }
+        guard sources.contains(r.cinemaID), r.cinema != target else { return r }
         var next = r
         next.cinema = target
         next.updatedAt = now
@@ -266,11 +280,11 @@ public func renamingCinemas(_ records: [MovieRecord], _ names: Set<String>, to n
     }
 }
 
-/// 把一家影院所有记录的地区改成同一个（与网页版的批量设置地区一致）
-public func settingRegion(_ records: [MovieRecord], cinema: String, to region: String, now: Int64) -> [MovieRecord] {
+/// 移动指定城市的这家影院，其他城市的同名影院保持原样。
+public func settingRegion(_ records: [MovieRecord], cinema: CinemaID, to region: String, now: Int64) -> [MovieRecord] {
     let target = region.trimmingCharacters(in: .whitespacesAndNewlines)
     return records.map { r in
-        guard r.cinema == cinema, r.region != target else { return r }
+        guard r.cinemaID == cinema, r.region != target else { return r }
         var next = r
         next.region = target
         next.updatedAt = now

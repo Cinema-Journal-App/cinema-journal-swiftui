@@ -39,8 +39,7 @@ struct CinemaOverviewView: View {
                     .padding(.horizontal, 20)
                     .padding(.top, 4)
                 CinemaMergeEntryCard(
-                    report: store.cleanup,
-                    ignored: ignoredCinemas
+                    pending: store.cleanup?.pendingCinemaMerges(ignoring: ignoredCinemas, in: store.library)
                 )
                 .padding(.horizontal, 20)
                 .padding(.top, 14)
@@ -66,7 +65,10 @@ struct CinemaOverviewView: View {
         .navigationTitle("影院总览")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(MainSearchDrawer(text: $query, prompt: "搜索影院"))
-        .task(id: store.revision) { await store.refreshCleanup() }
+        .task(id: store.revision) {
+            reconcileFilters(all)
+            await store.refreshCleanup()
+        }
         .toolbar {
             if !usesUnifiedTopBar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -84,10 +86,10 @@ struct CinemaOverviewView: View {
         return VStack(alignment: .leading, spacing: 10) {
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
-                    FilterChip(title: "全部城市", selected: region == nil) { select(region: nil) }
+                    FilterChip(title: "全部城市", selected: region == nil) { select(region: nil, in: all) }
                     ForEach(regions, id: \.name) { item in
                         FilterChip(title: item.name.isEmpty ? "未填城市" : item.name, count: item.count,
-                                   selected: region == item.name) { select(region: item.name) }
+                                   selected: region == item.name) { select(region: item.name, in: all) }
                     }
                 }
                 .padding(.horizontal, 20)
@@ -109,15 +111,22 @@ struct CinemaOverviewView: View {
         }
     }
 
-    private func select(region value: String?) {
+    private func select(region value: String?, in all: [CinemaSummary]) {
         withAnimation(.snappy) {
             region = value
-            // 换了城市，原来选的院线在新城市可能没有
-            if let chain, !store.library.cinemaSummaries().contains(where: {
-                !$0.isUnknown && (value == nil || $0.region == value) && $0.chain == chain
-            }) {
-                self.chain = nil
-            }
+            reconcileFilters(all)
+        }
+    }
+
+    /// 改名、并入或移走最后一家分店后，只清除已经失效的筛选。
+    private func reconcileFilters(_ all: [CinemaSummary]) {
+        if let region, !all.contains(where: { !$0.isUnknown && $0.region == region }) {
+            self.region = nil
+        }
+        if let chain, !all.contains(where: {
+            !$0.isUnknown && (region == nil || $0.region == region) && $0.chain == chain
+        }) {
+            self.chain = nil
         }
     }
 
@@ -175,7 +184,7 @@ struct CinemaOverviewView: View {
         if wide {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 340), spacing: 14, alignment: .top)], spacing: 14) {
                 ForEach(cinemas) { c in
-                    NavigationLink(value: MainRoute.cinema(c.name)) { CinemaRow(cinema: c).padding(14).card() }
+                    NavigationLink(value: MainRoute.cinema(c.id)) { CinemaRow(cinema: c).padding(14).card() }
                         .buttonStyle(.plain)
                 }
             }
@@ -183,7 +192,7 @@ struct CinemaOverviewView: View {
         } else {
             LazyVStack(spacing: 0) {
                 ForEach(Array(cinemas.enumerated()), id: \.element.id) { i, c in
-                    NavigationLink(value: MainRoute.cinema(c.name)) {
+                    NavigationLink(value: MainRoute.cinema(c.id)) {
                         CinemaRow(cinema: c)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 12)
@@ -217,7 +226,7 @@ private struct OverviewHeader: View {
                 number(chains, "个院线")
             }
             if showFavourite, let top = known.first {
-                NavigationLink(value: MainRoute.cinema(top.name)) {
+                NavigationLink(value: MainRoute.cinema(top.id)) {
                     HStack(spacing: 14) {
                         ChainBadge(chain: top.chain, size: 46, date: top.lastDate)
                         VStack(alignment: .leading, spacing: 4) {
@@ -227,7 +236,7 @@ private struct OverviewHeader: View {
                                 .foregroundStyle(.white)
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
-                            Text("\(top.visits) 场 · 从 \(yearMonth(top.firstDate)) 起")
+                            Text("\(top.id.cityLabel) · \(top.visits) 场 · 从 \(yearMonth(top.firstDate)) 起")
                                 .font(.system(size: 12))
                                 .foregroundStyle(.white.opacity(0.7))
                         }
@@ -265,17 +274,12 @@ private struct OverviewHeader: View {
 
 /// 影院合并与纠错入口卡片：常驻在影院总览顶部显眼位置，有疑似重复影院时显示待确认徽章
 private struct CinemaMergeEntryCard: View {
-    let report: CleanupReport?
-    let ignored: IgnoreList
+    let pending: [CinemaMerge]?
 
     private let tint = Color(light: 0x0F766E, dark: 0x2DD4BF)
 
-    private var pending: [CinemaMerge] {
-        (report?.cinemaMerges ?? []).filter { !ignored.contains($0.id) }
-    }
-
     private var detail: String {
-        guard report != nil else { return "正在检查重复或相近的影院…" }
+        guard let pending else { return "正在检查重复或相近的影院…" }
         guard !pending.isEmpty else { return "没发现重复影院，点进任意影院也可手动改名或并入" }
         let same = pending.filter { $0.reason == .sameName }.count
         let similar = pending.count - same
@@ -309,7 +313,7 @@ private struct CinemaMergeEntryCard: View {
 
                 Spacer(minLength: 8)
 
-                if !pending.isEmpty {
+                if let pending, !pending.isEmpty {
                     Text("\(pending.count) 处待确认")
                         .font(.system(size: 11, weight: .semibold))
                         .padding(.horizontal, 8)
@@ -365,8 +369,7 @@ struct CinemaRow: View {
 
     /// 院线已经在徽标上了，这里写城市和最近一次
     private var subtitle: String {
-        let city = cinema.region.isEmpty ? "未填城市" : cinema.region
-        return "\(city) · 最近 \(cinema.lastDate.replacingOccurrences(of: "?", with: "？"))"
+        "\(cinema.id.cityLabel) · 最近 \(cinema.lastDate.replacingOccurrences(of: "?", with: "？"))"
     }
 }
 

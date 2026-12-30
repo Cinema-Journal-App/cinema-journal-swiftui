@@ -15,11 +15,11 @@ public struct ViewingCity: Identifiable, Sendable {
     public var id: String { name }
 
     public static func grouped(_ records: [MovieRecord]) -> [Self] {
-        let known = records.filter { !isUnknownCinema($0.cinema) && !$0.region.isEmpty }
+        let known = records.filter { !isUnknownCinema($0.cinema) && !$0.cinemaID.city.isEmpty }
         var cities: [Self] = []
-        for (city, screenings) in Dictionary(grouping: known, by: \.region) {
+        for (city, screenings) in Dictionary(grouping: known, by: \.cinemaID.city) {
             var cinemas: [Cinema] = []
-            for (name, entries) in Dictionary(grouping: screenings, by: \.cinema) {
+            for (name, entries) in Dictionary(grouping: screenings, by: \.cinemaID.name) {
                 let date = entries.map(\.date).max() ?? ""
                 cinemas.append(Cinema(name: name, visits: entries.count, lastDate: date))
             }

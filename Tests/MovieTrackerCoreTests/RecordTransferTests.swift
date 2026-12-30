@@ -134,6 +134,24 @@ import Testing
         #expect(addedCollidingID.region == "北京")
     }
 
+    @Test func mergeDistinguishesIdenticalTicketsAtDifferentBranches() {
+        func screening(_ id: String, _ city: String) -> MovieRecord {
+            MovieRecord(id: id, title: "沙丘", date: "2026.05.01", cinema: "时代影院", seat: "5排6座", region: city)
+        }
+        let beijing = screening("bj", "北京")
+        let shanghai = screening("sh", "上海")
+        let missing = screening("unknown", "")
+        let result = RecordTransfer.mergeInto(
+            existing: [beijing], incoming: [shanghai, missing, screening("dup", "上海")], now: 123
+        )
+        #expect(result.added == 2)
+        #expect(result.skipped == 1)
+        #expect(result.records.map(\.region) == ["北京", "上海", ""])
+        #expect(result.records.first == beijing)
+        let replaced = RecordTransfer.replacePayload(SyncPayload(), with: [beijing, shanghai, missing], now: 124)
+        #expect(replaced.records.map(\.region) == ["北京", "上海", ""])
+    }
+
     @Test func replacePayloadAddsTombstonesAndPreservesPostersAndAPIKeys() {
         let keys = SyncedAPIKeys(tmdb: SyncedAPIKey(value: "tk", updatedAt: 77))
         let prev = SyncPayload(

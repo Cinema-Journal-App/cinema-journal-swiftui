@@ -42,6 +42,23 @@ import Testing
         #expect(stats.uniqueRegions == 1)
     }
 
+    @Test func sameNameInDifferentCitiesRanksEachCinemaSeparately() {
+        let records = [
+            record(id: "a", title: "甲", date: "2026.03.01", region: "北京"),
+            record(id: "b", title: "乙", date: "2026.04.01", region: "上海"),
+            record(id: "c", title: "丙", date: "2026.03.02", region: "北京"),
+            record(id: "d", title: "丁", date: "2025.01.01", region: ""),
+        ]
+        let stats = MovieStats(records: records)
+        #expect(stats.uniqueCinemas == 3)
+        #expect(stats.uniqueRegions == 2)
+        #expect(stats.topCinemas.map(\.region) == ["北京", "上海", ""])
+        #expect(stats.topCinemas.map(\.count) == [2, 1, 1])
+        #expect(stats.topCinemas.map(\.latestDate) == ["2026.03.02", "2026.04.01", "2025.01.01"])
+        #expect(Set(stats.topCinemas.map(\.id)).count == 3)
+        #expect(MovieStats(records: records, year: 2026).uniqueCinemas == 2)
+    }
+
     @Test func multiCurrencySpendingGroupsAndExcludesNilPrice() {
         let records = [
             record(id: "1", title: "A", date: "2026.01.01", price: 60, currency: "CNY"),

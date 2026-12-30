@@ -31,6 +31,10 @@ private let cinemas = [
     #expect(matchCinema("博纳影城（华南MALL店）", among: cinemas) == .none)
     let regions = ["万达影城 (华南 MALL 店)": "东莞"]
     #expect(matchCinema("万达影城（广州华南MALL店）", among: cinemas, city: "广州", regionByCinema: regions) == .none)
+    #expect(matchCinema("万达影城(华南MALL店)", among: cinemas, city: "广州", regionByCinema: regions) == .none)
+    let branches = ["万达影城（中央店）", "万达影城(中央店)"]
+    let cities = [branches[0]: "北京", branches[1]: "上海"]
+    #expect(matchCinema("万达影城（中央店）", among: branches, city: "上海", regionByCinema: cities) == .same(branches[1]))
     #expect(matchCinema("?", among: cinemas) == .none)
 }
 

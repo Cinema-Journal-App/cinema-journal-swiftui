@@ -383,30 +383,31 @@ public enum RecordTransfer {
         incoming: [MovieRecord],
         now: Int64
     ) -> MergeImportResult {
-        var seen: [(base: String, seat: String)] = existing.map {
-            (dedupBase(title: $0.title, date: $0.date, cinema: $0.cinema), normSeat($0.seat))
+        let regionMap = learnRegionMap(existing + incoming)
+        var seen: [(base: String, city: String, seat: String)] = existing.map {
+            (dedupBase(title: $0.title, date: $0.date, cinema: $0.cinema), $0.cinemaID.city, normSeat($0.seat))
         }
-        let regionMap = learnRegionMap(existing)
         var usedIDs = Set(existing.map(\.id))
         var merged = existing
         var added = 0
         var skipped = 0
 
         for var item in incoming {
+            if item.region.isEmpty {
+                item.region = regionMap[item.cinema] ?? ""
+            }
+            let city = item.cinemaID.city
             let base = dedupBase(title: item.title, date: item.date, cinema: item.cinema)
             let seat = normSeat(item.seat)
             let isDuplicate = seen.contains { entry in
-                entry.base == base && (entry.seat == seat || entry.seat.isEmpty || seat.isEmpty)
+                entry.city == city && entry.base == base && (entry.seat == seat || entry.seat.isEmpty || seat.isEmpty)
             }
             if isDuplicate {
                 skipped += 1
                 continue
             }
 
-            seen.append((base, seat))
-            if item.region.isEmpty {
-                item.region = regionMap[item.cinema] ?? ""
-            }
+            seen.append((base, city, seat))
             if usedIDs.contains(item.id) || item.id.isEmpty {
                 item.id = UUID().uuidString.lowercased()
             }

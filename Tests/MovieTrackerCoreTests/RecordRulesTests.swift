@@ -17,7 +17,7 @@ import Testing
     #expect(rankedValues(["x", "y"]) == ["x", "y"])
 }
 
-@Test func regionMapPicksMostCommonRegion() {
+@Test func regionMapOnlyFillsUnambiguousCities() {
     let records = [
         MovieRecord(title: "1", date: "2026.01.01", cinema: "A", region: "上海"),
         MovieRecord(title: "2", date: "2026.01.02", cinema: "A", region: "北京"),
@@ -26,8 +26,11 @@ import Testing
         MovieRecord(title: "5", date: "2026.01.05", cinema: "B", region: "宁波"),
         MovieRecord(title: "6", date: "2026.01.06", cinema: "", region: "深圳"),
         MovieRecord(title: "7", date: "2026.01.07", cinema: "C", region: ""),
+        MovieRecord(title: "8", date: "2026.01.08", cinema: "D", region: "深圳"),
+        MovieRecord(title: "9", date: "2026.01.09", cinema: "D", region: "深圳"),
+        MovieRecord(title: "10", date: "2026.01.10", cinema: "?", region: "未知"),
     ]
-    #expect(learnRegionMap(records) == ["A": "上海", "B": "杭州"])
+    #expect(learnRegionMap(records) == ["D": "深圳"])
 }
 
 @Test func postersToMatchSkipsExistingEntries() {

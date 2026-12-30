@@ -27,7 +27,7 @@ public struct RecordFilter: Equatable, Sendable {
     public var year: Int?
     public var region: String?
     public var formatCategory: String?
-    public var cinema: String?
+    public var cinema: CinemaID?
     public var onlyWithPhoto: Bool
     public var sort: RecordSort
 
@@ -36,7 +36,7 @@ public struct RecordFilter: Equatable, Sendable {
         year: Int? = nil,
         region: String? = nil,
         formatCategory: String? = nil,
-        cinema: String? = nil,
+        cinema: CinemaID? = nil,
         onlyWithPhoto: Bool = false,
         sort: RecordSort = .dateDesc
     ) {
@@ -97,7 +97,7 @@ public struct RecordFilter: Equatable, Sendable {
             if let formatCategory, MovieTrackerCore.formatCategory(format: r.format, special: r.special) != formatCategory {
                 return false
             }
-            if let cinema, r.cinema != cinema {
+            if let cinema, r.cinemaID != cinema {
                 return false
             }
             if onlyWithPhoto, !photoIDs.contains(r.id) {

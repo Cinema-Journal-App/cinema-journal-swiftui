@@ -69,7 +69,7 @@ public struct MovieStats: Equatable, Sendable {
         public let count: Int
         public let latestDate: String
 
-        public var id: String { name }
+        public var id: CinemaID { CinemaID(city: region, name: name) }
 
         public init(name: String, chain: String, region: String, count: Int, latestDate: String = "") {
             self.name = name
@@ -199,13 +199,9 @@ public struct MovieStats: Equatable, Sendable {
                 .filter { !$0.isEmpty }
         ).count
 
-        let knownCinemaRecords = filtered.filter { !isUnknownCinema($0.cinema) }
-        uniqueCinemas = Set(knownCinemaRecords.map(\.cinema)).count
-        uniqueRegions = Set(
-            knownCinemaRecords
-                .map { $0.region.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty }
-        ).count
+        let cinemas = Dictionary(grouping: filtered.filter { !isUnknownCinema($0.cinema) }, by: \.cinemaID)
+        uniqueCinemas = cinemas.count
+        uniqueRegions = Set(cinemas.keys.map(\.city).filter { !$0.isEmpty }).count
 
         // 多币种花费
         var spendMap: [String: (total: Double, count: Int)] = [:]
@@ -283,32 +279,22 @@ public struct MovieStats: Equatable, Sendable {
             }
 
         // 常去影院 TOP N
-        let regionMap = learnRegionMap(filtered)
-        var cinemaCounts: [String: Int] = [:]
-        var cinemaLatestDate: [String: String] = [:]
-        for record in knownCinemaRecords {
-            cinemaCounts[record.cinema, default: 0] += 1
-            if let existing = cinemaLatestDate[record.cinema] {
-                if record.date > existing { cinemaLatestDate[record.cinema] = record.date }
-            } else {
-                cinemaLatestDate[record.cinema] = record.date
-            }
-        }
         topCinemas = Array(
-            cinemaCounts
-                .map { name, count in
+            cinemas
+                .map { id, visits in
                     CinemaRank(
-                        name: name,
-                        chain: cinemaChain(name),
-                        region: regionMap[name] ?? "",
-                        count: count,
-                        latestDate: cinemaLatestDate[name] ?? ""
+                        name: id.name,
+                        chain: cinemaChain(id.name),
+                        region: id.city,
+                        count: visits.count,
+                        latestDate: visits.map(\.date).max() ?? ""
                     )
                 }
                 .sorted { a, b in
-                    a.count != b.count
-                        ? a.count > b.count
-                        : a.name.localizedStandardCompare(b.name) == .orderedAscending
+                    if a.count != b.count { return a.count > b.count }
+                    if a.latestDate != b.latestDate { return a.latestDate > b.latestDate }
+                    if a.name != b.name { return a.name.localizedStandardCompare(b.name) == .orderedAscending }
+                    return a.region < b.region
                 }
                 .prefix(max(0, cinemaLimit))
         )

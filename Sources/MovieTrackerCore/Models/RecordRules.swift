@@ -67,13 +67,14 @@ public func rankedValues<S: Sequence>(_ values: S) -> [String] where S.Element =
         .map(\.element)
 }
 
-/// 影院 → 最常出现的地区，用来给新记录自动带出地区
+/// 只在影院名对应唯一已知城市时自动补全地区。
 public func learnRegionMap(_ records: [MovieRecord]) -> [String: String] {
-    var regionsByCinema: [String: [String]] = [:]
-    for r in records where !r.cinema.isEmpty && !r.region.isEmpty {
-        regionsByCinema[r.cinema, default: []].append(r.region)
+    var regionsByCinema: [String: Set<String>] = [:]
+    for r in records where !isUnknownCinema(r.cinema) {
+        let id = r.cinemaID
+        if !id.city.isEmpty { regionsByCinema[id.name, default: []].insert(id.city) }
     }
-    return regionsByCinema.compactMapValues { rankedValues($0).first }
+    return regionsByCinema.compactMapValues { $0.count == 1 ? $0.first : nil }
 }
 
 // MARK: - 海报自动匹配

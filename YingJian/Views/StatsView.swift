@@ -836,7 +836,7 @@ private struct TopCinemasCard: View {
             } else {
                 VStack(spacing: 12) {
                     ForEach(Array(cinemas.enumerated()), id: \.element.id) { index, item in
-                        NavigationLink(value: MainRoute.cinema(item.name)) {
+                        NavigationLink(value: MainRoute.cinema(item.id)) {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack(spacing: 10) {
                                     Text(verbatim: String(format: "%02d", index + 1))
@@ -852,11 +852,9 @@ private struct TopCinemasCard: View {
                                             .foregroundStyle(Palette.ink)
                                             .lineLimit(2)
                                             .multilineTextAlignment(.leading)
-                                        if !item.region.isEmpty {
-                                            Text(item.region)
-                                                .font(.system(size: 10))
-                                                .foregroundStyle(Palette.muted)
-                                        }
+                                        Text(item.id.cityLabel)
+                                            .font(.system(size: 10))
+                                            .foregroundStyle(Palette.muted)
                                     }
 
                                     Spacer(minLength: 8)
