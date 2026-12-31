@@ -160,6 +160,37 @@ public struct MovieStats: Equatable, Sendable {
         }
     }
 
+    public struct PriceSpread: Equatable, Sendable {
+        public let currency: String
+        public let min: Double
+        public let minRecordID: String
+        public let minTitle: String
+        public let median: Double
+        public let max: Double
+        public let maxRecordID: String
+        public let maxTitle: String
+
+        public init(
+            currency: String,
+            min: Double,
+            minRecordID: String,
+            minTitle: String,
+            median: Double,
+            max: Double,
+            maxRecordID: String,
+            maxTitle: String
+        ) {
+            self.currency = currency
+            self.min = min
+            self.minRecordID = minRecordID
+            self.minTitle = minTitle
+            self.median = median
+            self.max = max
+            self.maxRecordID = maxRecordID
+            self.maxTitle = maxTitle
+        }
+    }
+
     public let selectedYear: Int?
     public let availableYears: [Int]
     public let totalScreenings: Int
@@ -168,16 +199,24 @@ public struct MovieStats: Equatable, Sendable {
     public let uniqueRegions: Int
     public let spending: [CurrencySpend]
     public let hasForeignCurrency: Bool
+    public let priceSpread: PriceSpread?
     public let yearlyTrend: [YearTrendPoint]
     public let monthlyTrend: [MonthTrendPoint]
     public let formats: [FormatSlice]
+    public let specialFormatCount: Int
     public let topCinemas: [CinemaRank]
     public let rewatched: [RewatchRank]
     public let yoy: YearOverYear?
     public let dayCounts: [DayKey: Int]
     public let dayRecords: [DayKey: [String]]
+    public let dayRecordIDs: [DayKey: [String]]
     public let activeDays: Int
+    public let uniqueViewingDays: Int
     public let busiestDay: BusiestDay?
+    /// 按周日(0)到周六(6)统计完整日期的观影场次
+    public let weekdayCounts: [Int]
+    public let weekendCount: Int
+    public let datedCount: Int
 
     public init(
         records: [MovieRecord],
@@ -231,6 +270,42 @@ public struct MovieStats: Equatable, Sendable {
             }
         hasForeignCurrency = spending.contains { $0.currency != "CNY" }
 
+        if let primaryCurrency = spending.first?.currency {
+            let priced = filtered
+                .compactMap { record -> (price: Double, record: MovieRecord)? in
+                    guard let price = record.price,
+                          Self.normalizedCurrency(record.currency) == primaryCurrency else {
+                        return nil
+                    }
+                    return (price, record)
+                }
+                .sorted { a, b in
+                    if a.price != b.price { return a.price < b.price }
+                    if a.record.date != b.record.date { return a.record.date > b.record.date }
+                    return a.record.id < b.record.id
+                }
+            if let lowest = priced.first, let highest = priced.last {
+                let mid = priced.count / 2
+                let median: Double = priced.count.isMultiple(of: 2)
+                    ? (priced[mid - 1].price + priced[mid].price) / 2
+                    : priced[mid].price
+                priceSpread = PriceSpread(
+                    currency: primaryCurrency,
+                    min: lowest.price,
+                    minRecordID: lowest.record.id,
+                    minTitle: lowest.record.title,
+                    median: median,
+                    max: highest.price,
+                    maxRecordID: highest.record.id,
+                    maxTitle: highest.record.title
+                )
+            } else {
+                priceSpread = nil
+            }
+        } else {
+            priceSpread = nil
+        }
+
         // 年度趋势：始终基于全量记录
         var yearMap: [Int: (count: Int, spend: Double)] = [:]
         for record in records {
@@ -259,10 +334,15 @@ public struct MovieStats: Equatable, Sendable {
         }
 
         // 制式分布
+        let standardCategories: Set<String> = ["普通 2D", "普通 3D", "其他"]
         var formatCounts: [String: Int] = [:]
+        var specialCount = 0
         for record in filtered {
             let category = formatCategory(format: record.format, special: record.special)
             formatCounts[category, default: 0] += 1
+            if !standardCategories.contains(category) {
+                specialCount += 1
+            }
         }
         let denom = Double(filtered.count)
         formats = formatCounts
@@ -277,6 +357,7 @@ public struct MovieStats: Equatable, Sendable {
             .sorted { a, b in
                 a.count != b.count ? a.count > b.count : a.category < b.category
             }
+        specialFormatCount = specialCount
 
         // 常去影院 TOP N
         topCinemas = Array(
@@ -328,6 +409,28 @@ public struct MovieStats: Equatable, Sendable {
                 .prefix(max(0, rewatchLimit))
         )
 
+        // 完整日期的星期分布与活跃天数
+        let calendar = Calendar(identifier: .gregorian)
+        var weekdays = Array(repeating: 0, count: 7)
+        var uniqueDateKeys = Set<String>()
+        for record in filtered {
+            guard let components = Self.fullDateComponents(of: record.date),
+                  let date = calendar.date(from: components) else {
+                continue
+            }
+            let wd = calendar.component(.weekday, from: date) - 1
+            if (0..<7).contains(wd) {
+                weekdays[wd] += 1
+            }
+            if let y = components.year, let m = components.month, let d = components.day {
+                uniqueDateKeys.insert("\(y)-\(m)-\(d)")
+            }
+        }
+        weekdayCounts = weekdays
+        weekendCount = weekdays[0] + weekdays[6]
+        datedCount = weekdays.reduce(0, +)
+        uniqueViewingDays = uniqueDateKeys.count
+
         // 同期对比 & 日历热力（仅选中单一年份时）
         if let year {
             yoy = Self.computeYoY(records: records, year: year)
@@ -339,11 +442,11 @@ public struct MovieStats: Equatable, Sendable {
                 titlesByDay[key, default: []].append(record)
             }
             dayCounts = counts
-            dayRecords = titlesByDay.mapValues { list in
-                list
-                    .sorted { $0.id < $1.id }
-                    .map(\.title)
+            let sortedByDay = titlesByDay.mapValues { list in
+                list.sorted { $0.id < $1.id }
             }
+            dayRecords = sortedByDay.mapValues { $0.map(\.title) }
+            dayRecordIDs = sortedByDay.mapValues { $0.map(\.id) }
             activeDays = counts.count
             busiestDay = counts.max { a, b in
                 if a.value != b.value { return a.value < b.value }
@@ -354,9 +457,21 @@ public struct MovieStats: Equatable, Sendable {
             yoy = nil
             dayCounts = [:]
             dayRecords = [:]
+            dayRecordIDs = [:]
             activeDays = 0
             busiestDay = nil
         }
+    }
+
+    private static func fullDateComponents(of date: String) -> DateComponents? {
+        let parts = date.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 3,
+              let y = Int(parts[0]), parts[0].count == 4,
+              let m = Int(parts[1]), (1...12).contains(m),
+              let d = Int(parts[2]), (1...31).contains(d) else {
+            return nil
+        }
+        return DateComponents(year: y, month: m, day: d)
     }
 
     public static func viewingYear(of record: MovieRecord) -> Int {

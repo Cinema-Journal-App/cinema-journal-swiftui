@@ -178,5 +178,34 @@ import Testing
         #expect(stats.topCinemas.first?.chain == "万达")
         #expect(stats.topCinemas.first?.count == 3)
         #expect(stats.topCinemas.first?.latestDate == "2026.05.?")
+        #expect(stats.dayRecordIDs[.init(month: 3, day: 5)] == ["r1", "r2"])
+    }
+
+    @Test func priceSpreadSpecialFormatCountAndWeekdayDistribution() {
+        let records = [
+            // 2026.02.01 is Sunday, 2026.02.07 is Saturday, 2026.02.04 is Wednesday
+            record(id: "r1", title: "甲", date: "2026.02.01", format: "IMAX 2D", special: "IMAX GT", price: 120),
+            record(id: "r2", title: "乙", date: "2026.02.04", format: "2D", price: 30),
+            record(id: "r3", title: "丙", date: "2026.02.07", format: "2D", special: "杜比影院", price: 60),
+            record(id: "r4", title: "丁", date: "2026.02.?", format: "3D", price: 50),
+        ]
+
+        let stats = MovieStats(records: records, year: 2026)
+        #expect(stats.specialFormatCount == 2)
+        #expect(stats.datedCount == 3)
+        #expect(stats.weekendCount == 2)
+        #expect(stats.weekdayCounts[0] == 1) // Sunday
+        #expect(stats.weekdayCounts[3] == 1) // Wednesday
+        #expect(stats.weekdayCounts[6] == 1) // Saturday
+        #expect(stats.uniqueViewingDays == 3)
+
+        let spread = stats.priceSpread
+        #expect(spread != nil)
+        #expect(spread?.currency == "CNY")
+        #expect(spread?.min == 30)
+        #expect(spread?.minRecordID == "r2")
+        #expect(spread?.median == 55)
+        #expect(spread?.max == 120)
+        #expect(spread?.maxRecordID == "r1")
     }
 }
