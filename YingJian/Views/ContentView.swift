@@ -23,6 +23,7 @@ struct DetailRoute: Hashable {
 enum MainRoute: Hashable {
     case search
     case stats
+    case statsYear(Int)
     case cinemas
     case viewingMap
     case cinema(CinemaID)
@@ -56,6 +57,7 @@ final class MainNavigation {
     var filter = RecordFilter()
     var searchActive = false
     var showReport = false
+    var statsDrillYear: Int? = nil
     var cinemaSort = CinemaOverviewView.Sort.visits
     var cinemaSheet: CinemaDetailView.Sheet?
     var canEditCinema = false
@@ -150,7 +152,9 @@ struct ContentView: View {
                         case .search:
                             SearchView(zoom: zoom, filter: $navigation.filter, searchActive: $navigation.searchActive)
                         case .stats:
-                            StatsView(zoom: zoom, showReport: $navigation.showReport)
+                            StatsView(zoom: zoom, route: .stats, showReport: $navigation.showReport)
+                        case .statsYear(let year):
+                            StatsView(zoom: zoom, route: .statsYear(year), initialYear: year, isDrillDown: true, showReport: $navigation.showReport)
                         case .viewingMap:
                             ViewingMapView(cities: ViewingCity.grouped(store.records), isFullscreen: $navigation.mapFullscreen)
                         case .cinemas:

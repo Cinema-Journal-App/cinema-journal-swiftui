@@ -7,13 +7,18 @@ import MovieTrackerCore
 /// 观影统计：顶部精炼年鉴刊头 + 三段原生工作台（趋势 / 偏好 / 账单与日历），支持左右滑动切换标签
 struct StatsView: View {
     let zoom: Namespace.ID
+    let route: MainRoute
+    var initialYear: Int? = nil
+    var isDrillDown: Bool = false
     @Binding var showReport: Bool
 
     @Environment(MovieStore.self) private var store
+    @Environment(MainNavigation.self) private var navigation
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.usesUnifiedTopBar) private var usesUnifiedTopBar
 
-    @State private var selectedYear: Int? = nil
+    @State private var selectedYear: Int?
     @State private var activeSection: StatsSection? = .trend
     @State private var trendMetric: TrendMetric = .count
     @State private var selectedTrendX: Int? = nil
@@ -23,6 +28,21 @@ struct StatsView: View {
     @State private var calendarMonth: Int = 1
     @State private var calendarDay: Int? = nil
     @Namespace private var segmentNamespace
+
+    init(
+        zoom: Namespace.ID,
+        route: MainRoute = .stats,
+        initialYear: Int? = nil,
+        isDrillDown: Bool = false,
+        showReport: Binding<Bool>
+    ) {
+        self.zoom = zoom
+        self.route = route
+        self.initialYear = initialYear
+        self.isDrillDown = isDrillDown
+        self._showReport = showReport
+        self._selectedYear = State(initialValue: initialYear)
+    }
 
     enum StatsSection: String, CaseIterable, Hashable, Identifiable {
         case trend
@@ -86,7 +106,7 @@ struct StatsView: View {
                                     selectedTrendX: $selectedTrendX,
                                     selectedAllMonthX: $selectedAllMonthX,
                                     onSelectYear: { year in
-                                        switchYear(to: year)
+                                        drillDown(to: year)
                                     },
                                     onJumpToCalendar: { month, day in
                                         jumpToCalendar(month: month, day: day, stats: stats)
@@ -115,7 +135,7 @@ struct StatsView: View {
                                     calendarMonth: $calendarMonth,
                                     calendarDay: $calendarDay,
                                     onSelectYear: { year in
-                                        switchYear(to: year)
+                                        drillDown(to: year)
                                     },
                                     onShowReport: {
                                         showReport = true
@@ -138,7 +158,11 @@ struct StatsView: View {
                 }
                 .onChange(of: availableYears) { _, years in
                     if let current = selectedYear, !years.contains(current) {
-                        selectedYear = nil
+                        if isDrillDown {
+                            dismiss()
+                        } else {
+                            selectedYear = nil
+                        }
                     }
                 }
                 .onChange(of: resolvedYear, initial: true) { _, newYear in
@@ -146,6 +170,7 @@ struct StatsView: View {
                     selectedAllMonthX = nil
                     selectedFormat = nil
                     if let newYear {
+                        if isDrillDown { navigation.statsDrillYear = newYear }
                         let yearStats = MovieStats(records: records, year: newYear)
                         resetCalendarSelection(for: yearStats)
                     }
@@ -153,7 +178,7 @@ struct StatsView: View {
             }
         }
         .background(Palette.background)
-        .navigationTitle("观影统计")
+        .navigationTitle(isDrillDown ? "\(String(resolvedYear ?? initialYear ?? 0)) 年统计" : "观影统计")
         .navigationBarTitleDisplayMode(.inline)
         .sensoryFeedback(.selection, trigger: currentSection)
         .sensoryFeedback(.selection, trigger: resolvedYear)
@@ -168,7 +193,10 @@ struct StatsView: View {
                 }
             }
         }
-        .sheet(isPresented: $showReport) {
+        .sheet(isPresented: Binding(
+            get: { showReport && navigation.path.last == route },
+            set: { showReport = $0 }
+        )) {
             if let year = resolvedYear ?? availableYears.first {
                 SharePreviewSheet(mode: .annualReview(year: year, availableYears: availableYears))
                     .environment(store)
@@ -335,8 +363,20 @@ struct StatsView: View {
     }
 
     private func switchYear(to year: Int?) {
+        if isDrillDown && year == nil {
+            dismiss()
+            return
+        }
         withAnimation(.snappy(duration: 0.24)) {
             selectedYear = year
+        }
+    }
+
+    private func drillDown(to year: Int) {
+        if isDrillDown {
+            switchYear(to: year)
+        } else {
+            navigation.path.append(.statsYear(year))
         }
     }
 

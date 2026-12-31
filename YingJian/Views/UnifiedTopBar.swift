@@ -121,6 +121,7 @@ struct UnifiedTopBarOverlay<HomeMenus: View>: View {
     private var title: String? {
         switch route {
         case .stats: "观影统计"
+        case .statsYear(let year): "\(navigation.statsDrillYear ?? year) 年统计"
         case .cinemas: "影院总览"
         case .cinemaMerge: "影院合并与纠错"
         case .titleFix: "片名纠错"
@@ -132,7 +133,7 @@ struct UnifiedTopBarOverlay<HomeMenus: View>: View {
     private func trailingWidth(in width: CGFloat) -> CGFloat {
         switch route {
         case .search: max(0, width - 60)
-        case .stats: store.records.isEmpty ? 0 : 44
+        case .stats, .statsYear: store.records.isEmpty ? 0 : 44
         case .cinema, .cinemas: 44
         case .viewingMap: store.library.regionCount == 0 ? 0 : 44
         case .cinemaMerge, .titleFix: 0
@@ -275,7 +276,7 @@ struct UnifiedTopBarOverlay<HomeMenus: View>: View {
                 }
                 .padding(.horizontal, 2)
             }
-        case .stats:
+        case .stats, .statsYear:
             iconButton("square.and.arrow.up", "年度报告") { navigation.showReport = true }
         case .search:
             HStack(spacing: 0) {
